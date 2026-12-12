@@ -55,7 +55,8 @@ interface Particle {
  * ```
  */
 export class ParticleSystem implements System {
-  priority = 90;
+  /** Draws after the RenderSystem (100) by default, so effects sit on top of sprites. */
+  priority = 110;
   /** Upper bound on live particles; the oldest effects simply stop spawning past it. */
   maxParticles: number;
   readonly rng: Random;

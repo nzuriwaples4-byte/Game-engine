@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arena, a Kiln engine demo</title>
+<meta name="claude:search" content="A top-down arena shooter built with the Kiln game engine from flat shapes. Move with WASD, aim with the mouse and hold to fire at waves of chasing enemies in a glowing grid arena, like a twin-stick survival shooter.">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:#070b14;color:#e8f1ff;font:15px/1.5 system-ui,sans-serif}
+body{display:grid;grid-template-rows:minmax(0,1fr) auto}
+#game{display:grid;place-items:center;min-height:0;cursor:crosshair}
+p{margin:0;padding:8px 16px 12px;text-align:center;color:#7d8bb0}
+kbd{font:12px ui-monospace,monospace;background:#18223a;border-radius:4px;padding:1px 5px;color:#e8f1ff}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · mouse aims · hold click or <kbd>Space</kbd> to fire · gamepad: sticks + right trigger · <kbd>`</kbd> debug overlay</p>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

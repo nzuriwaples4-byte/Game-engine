@@ -18,7 +18,10 @@ export interface BodyOptions {
   /** Exponential velocity damping per second (0 = none). */
   dragX?: number;
   dragY?: number;
-  /** Speed caps in pixels per second. */
+  /**
+   * Speed caps in pixels per second, applied in both directions. For a platformer's terminal
+   * fall speed, clamp `vy` yourself so upward launches are not cut short.
+   */
   maxVx?: number;
   maxVy?: number;
   /** 0 = stop dead on impact, 1 = perfectly elastic. */
@@ -51,6 +54,11 @@ export class Body {
   readonly touching: Contacts = { up: false, down: false, left: false, right: false };
   /** `touching` from the step before, to detect landings (`touching.down && !wasTouching.down`). */
   readonly wasTouching: Contacts = { up: false, down: false, left: false, right: false };
+  /**
+   * The entity this body is standing on, if it stood on a collider entity (not a tile) last step.
+   * Dynamic bodies standing on a kinematic body are carried along with it (moving platforms).
+   */
+  ground: number | null = null;
 
   constructor(opts: BodyOptions = {}) {
     this.type = opts.type ?? 'dynamic';

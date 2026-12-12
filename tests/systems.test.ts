@@ -332,3 +332,14 @@ describe('pixel art parsing', () => {
     expect(() => parsePixelArt('   ')).toThrow();
   });
 });
+
+describe('Tween cancellation', () => {
+  it('does not resume awaiting code when killed without completing', async () => {
+    const tweens = new TweenManager();
+    let resumed = false;
+    void tweens.to({ v: 0 }, { v: 1 }, 1).then(() => (resumed = true));
+    tweens.clear();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(resumed).toBe(false);
+  });
+});

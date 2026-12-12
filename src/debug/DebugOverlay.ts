@@ -49,9 +49,12 @@ export class DebugOverlay {
       `entities ${scene?.world.entityCount ?? 0}  tweens ${scene?.tweens.count ?? 0}`,
       scene ? `camera ${scene.camera.x.toFixed(0)},${scene.camera.y.toFixed(0)} x${scene.camera.zoom.toFixed(2)}` : '',
     ].filter(Boolean);
+    // Bottom-left, where game HUDs rarely are.
     const lh = 8;
     const width = Math.max(...lines.map((l) => r.measureText(l, { size: 7 }))) + 6;
-    r.fillRect(2, 2, width, lines.length * lh + 4, '#000000', 0.6);
-    lines.forEach((line, i) => r.text(line, 5, 4 + i * lh, { size: 7, color: '#d6ffe0' }));
+    const height = lines.length * lh + 4;
+    const top = r.height - height - 2;
+    r.fillRect(2, top, width, height, '#000000', 0.6);
+    lines.forEach((line, i) => r.text(line, 5, top + 2 + i * lh, { size: 7, color: '#d6ffe0' }));
   }
 }

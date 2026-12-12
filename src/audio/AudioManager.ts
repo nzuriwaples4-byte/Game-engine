@@ -101,12 +101,8 @@ export class AudioManager {
       this.applyGain();
       for (const [name, recipe] of this.recipes) this.buffers.set(name, this.render(recipe));
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
-    if (this.pendingTune) {
-      const tune = this.pendingTune;
-      this.pendingTune = null;
-      this.playTune(tune);
-    }
+    if (this.ctx.state === 'running') this.flushPending();
+    else this.ctx.resume().then(() => this.flushPending(), () => {});
   }
 
   /** Registers a synthesized sound effect under `name`. */
@@ -260,6 +256,13 @@ export class AudioManager {
     this.pendingTune = null;
     this.musicStop?.();
     this.musicStop = null;
+  }
+
+  private flushPending(): void {
+    if (!this.pendingTune || this.ctx?.state !== 'running') return;
+    const tune = this.pendingTune;
+    this.pendingTune = null;
+    this.playTune(tune);
   }
 
   private render(recipe: SynthOptions): AudioBuffer {

@@ -44,7 +44,7 @@ export class Engine {
       toVirtual: (x, y) => this.renderer.clientToVirtual(x, y),
     });
     this.audio = new AudioManager();
-    this.input.onFirstGesture = () => this.audio.unlock();
+    this.listenForAudioUnlock();
     this.assets = new Assets(this.audio);
     this.scenes = new SceneManager(this);
     this.debug = new DebugOverlay(this, options.debug ?? false);
@@ -86,6 +86,19 @@ export class Engine {
     this.audio.stopMusic();
     void this.audio.ctx?.close();
     this.renderer.destroy();
+  }
+
+  /**
+   * Browsers only start audio inside a user gesture, and which events count differs
+   * (touch devices only accept pointerup/touchend). Try on each until audio is running.
+   */
+  private listenForAudioUnlock(): void {
+    const events = ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const;
+    const unlock = () => {
+      this.audio.unlock();
+      if (this.audio.unlocked) for (const type of events) window.removeEventListener(type, unlock, true);
+    };
+    for (const type of events) window.addEventListener(type, unlock, true);
   }
 
   private fixedUpdate(dt: number): void {

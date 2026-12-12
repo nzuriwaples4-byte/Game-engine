@@ -31,7 +31,7 @@
     "canvas",
     "typescript"
   ],
-  "license": "MIT",
+  "private": true,
   "devDependencies": {
     "esbuild": "^0.28.2",
     "typescript": "^6.0.3",

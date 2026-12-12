@@ -70,7 +70,11 @@ export class Tween<T extends object = object> implements PromiseLike<void> {
     return false;
   }
 
-  /** Stops the tween where it is. With `complete`, jumps to the end values first. */
+  /**
+   * Stops the tween where it is. With `complete`, jumps to the end values and resolves;
+   * without it the tween is abandoned and code awaiting it never resumes (so nothing runs
+   * after its scene has gone away).
+   */
   stop(complete = false): void {
     if (this.done) return;
     if (complete) {
@@ -83,7 +87,6 @@ export class Tween<T extends object = object> implements PromiseLike<void> {
       this.finish();
     } else {
       this.done = true;
-      this.resolve();
     }
   }
 

@@ -100,10 +100,23 @@ export class PhysicsSystem implements System {
       if (Math.abs(body.vx) > body.maxVx) body.vx = Math.sign(body.vx) * body.maxVx;
       if (Math.abs(body.vy) > body.maxVy) body.vy = Math.sign(body.vy) * body.maxVy;
 
+      // Ride along with a moving platform we stood on last step.
+      let carryX = 0;
+      let carryY = 0;
+      if (body.ground !== null && body.type === 'dynamic') {
+        const carrier = world.get(body.ground, Body);
+        if (carrier && carrier.type === 'kinematic') {
+          carryX = carrier.vx * dt;
+          carryY = carrier.vy * dt;
+        }
+      }
+      body.ground = null;
+
       const collider = world.get(e, Collider);
-      const useTiles = body.type === 'dynamic' && !!collider && !collider.trigger && collider.collidesWithTiles && !!this.tilemap;
-      this.moveAxis(t, body, collider, body.vx * dt, 'x', useTiles);
-      this.moveAxis(t, body, collider, body.vy * dt, 'y', useTiles);
+      // Triggers on dynamic bodies still walk on level geometry; they just never push other entities.
+      const useTiles = body.type === 'dynamic' && !!collider && collider.collidesWithTiles && !!this.tilemap;
+      this.moveAxis(t, body, collider, body.vx * dt + carryX, 'x', useTiles);
+      this.moveAxis(t, body, collider, body.vy * dt + carryY, 'y', useTiles);
       if (this.worldBounds && collider && body.type === 'dynamic') this.keepInBounds(t, body, collider, this.worldBounds);
     });
 
@@ -159,6 +172,11 @@ export class PhysicsSystem implements System {
    */
   onTriggerEnter(typeA: ComponentType, typeB: ComponentType, fn: (a: Entity, b: Entity) => void): () => void {
     return this.events.on('triggerEnter', (ev) => this.dispatchTyped(typeA, typeB, ev, fn));
+  }
+
+  /** Like `onTriggerEnter`, but called every step while the two keep overlapping. */
+  onTriggerStay(typeA: ComponentType, typeB: ComponentType, fn: (a: Entity, b: Entity) => void): () => void {
+    return this.events.on('triggerStay', (ev) => this.dispatchTyped(typeA, typeB, ev, fn));
   }
 
   onTriggerExit(typeA: ComponentType, typeB: ComponentType, fn: (a: Entity, b: Entity) => void): () => void {
@@ -324,9 +342,11 @@ export class PhysicsSystem implements System {
 
     if (invA > 0) {
       applyContact(ba, nx, ny, bb);
+      if (ny < 0) ba.ground = b;
     }
     if (bb && invB > 0) {
       applyContact(bb, -nx, -ny, ba);
+      if (ny > 0) bb.ground = a;
     } else if (bb) {
       markTouching(bb, -nx, -ny);
     }

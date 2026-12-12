@@ -247,3 +247,33 @@ describe('PhysicsSystem entity collisions', () => {
     expect(physics.overlapBox({ x: 40, y: 40, w: 10, h: 10 })).toEqual([]);
   });
 });
+
+describe('moving platforms', () => {
+  it('carries a body standing on a kinematic platform', () => {
+    const world = new World();
+    world.addSystem(new PhysicsSystem({ gravityY: 800 }));
+    const platform = world.create(new Transform(0, 20), new Body({ type: 'kinematic', vx: 60 }), new Collider(40, 8));
+    const rider = world.create(new Transform(0, 0), new Body(), new Collider(10, 10));
+    run(world, 0.5); // let it land
+    const pt = world.get(platform, Transform)!;
+    const rt = world.get(rider, Transform)!;
+    const [px, rx] = [pt.x, rt.x];
+    run(world, 1);
+    expect(pt.x - px).toBeCloseTo(60);
+    expect(rt.x - rx).toBeCloseTo(60); // moved along with it
+    expect(rt.y + 5).toBeCloseTo(pt.y - 4, 5); // still standing on top
+    expect(world.get(rider, Body)!.ground).toBe(platform);
+  });
+});
+
+describe('dynamic triggers', () => {
+  it('still land on tiles while passing through other colliders', () => {
+    const { map } = Tilemap.fromStrings(['....', '....', '####'], { '#': 1 }, { tileSize: 16, solid: [1] });
+    const world = new World();
+    world.addSystem(new PhysicsSystem({ gravityY: 900, tilemap: map }));
+    const e = world.create(new Transform(24, 8), new Body(), new Collider(8, 8, { trigger: true }));
+    run(world, 1);
+    expect(world.get(e, Transform)!.y + 4).toBeCloseTo(32);
+    expect(world.get(e, Body)!.touching.down).toBe(true);
+  });
+});
