@@ -16,24 +16,25 @@ body{margin:0;background:var(--bg);color:var(--clay);font:16px/1.55 system-ui,-a
 main{width:min(100%,1080px);display:grid;gap:18px;justify-items:center}
 .device{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"pad screen btn" ". meta .";gap:16px 28px;align-items:center;background:var(--shell);border-radius:30px;padding:22px 30px 16px;box-shadow:inset 0 -6px 0 var(--edge),0 24px 60px #0008}
 .screen{grid-area:screen;justify-self:center;width:min(100%,calc((100svh - 190px) * 16 / 9));background:var(--deep);border-radius:14px;padding:12px 14px 10px;box-shadow:inset 0 2px 0 #0006}
-.bezel-top{display:flex;align-items:center;gap:8px;font:10px var(--pixel);letter-spacing:.02em;color:#a47b84;margin:0 2px 8px}
+.bezel-top{display:flex;align-items:center;gap:8px;font:13px var(--pixel);color:#a47b84;margin:0 2px 8px}
 .led{width:7px;height:7px;border-radius:50%;background:#ff6a2a;box-shadow:0 0 8px #ff6a2a}
 #game{aspect-ratio:16/9;width:100%;display:grid;place-items:center;background:#000;border-radius:4px;overflow:hidden}
 #game canvas{border-radius:4px}
-.logo{grid-area:meta;justify-self:center;display:flex;align-items:center;gap:22px}
+.logo{grid-area:meta;justify-self:center;display:flex;align-items:center;gap:14px}
 .logo b{font:22px var(--pixel);color:var(--clay);text-shadow:0 2px 0 var(--edge)}
-.pill{display:grid;justify-items:center;gap:4px;font:10px var(--pixel);color:#ffd7c2}
+.pill{display:grid;justify-items:center;align-content:center;gap:5px;min-width:72px;min-height:48px;padding:4px;background:none;font:13px var(--pixel);color:#ffd7c2}
 button{font:inherit;color:inherit;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:none;user-select:none;-webkit-user-select:none}
 button:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
-.pill button{width:54px;height:16px;border-radius:8px;background:var(--edge);box-shadow:inset 0 -3px 0 #0004}
+.pill i{display:block;width:56px;height:18px;border-radius:9px;background:var(--edge);box-shadow:inset 0 -3px 0 #0004}
+.pill.down{transform:none;filter:none}.pill.down i{transform:translateY(2px);filter:brightness(.85)}
 .pad{grid-area:pad;display:flex;background:var(--deep);border-radius:40px;padding:6px;gap:4px;box-shadow:inset 0 -4px 0 #000a}
 .pad button{width:60px;height:60px;border-radius:32px;background:#2c1a26;display:grid;place-items:center;box-shadow:inset 0 -4px 0 #0009}
 .pad svg{width:22px;height:22px;fill:var(--clay)}
-.jump{grid-area:btn;display:grid;justify-items:center;gap:6px;font:11px var(--pixel)}
-.jump button{width:84px;height:84px;border-radius:50%;background:var(--teal);color:var(--ink);font:14px var(--pixel);box-shadow:inset 0 -6px 0 #1d6f78,0 4px 0 var(--edge)}
+.jump{grid-area:btn;display:grid;justify-items:center}
+.jump button{width:84px;height:84px;border-radius:50%;background:var(--teal);color:var(--ink);font:15px var(--pixel);box-shadow:inset 0 -6px 0 #1d6f78,0 4px 0 var(--edge)}
 button.down{transform:translateY(2px);filter:brightness(.88)}
 .help{margin:0;max-width:62ch;text-align:center;font-size:15px;color:#d9b8ab}
-kbd{font:12px var(--pixel);background:#2c1a26;border-radius:5px;padding:1px 6px;color:var(--clay)}
+kbd{font:13px var(--pixel);background:#2c1a26;border-radius:5px;padding:1px 6px;color:var(--clay)}
 .help a{color:var(--teal)}
 @media (max-width:760px){
   body{padding:10px;place-items:start center}
@@ -62,9 +63,9 @@ kbd{font:12px var(--pixel);background:#2c1a26;border-radius:5px;padding:1px 6px;
       <button type="button" tabindex="-1" data-code="Space" aria-label="Jump">jump</button>
     </div>
     <div class="logo">
-      <div class="pill"><button type="button" tabindex="-1" data-code="Escape" aria-label="Pause"></button>pause</div>
+      <button class="pill" type="button" tabindex="-1" data-code="Escape"><i></i>pause</button>
       <b>cinder</b>
-      <div class="pill"><button type="button" tabindex="-1" data-code="KeyM" aria-label="Sound on or off"></button>sound</div>
+      <button class="pill" type="button" tabindex="-1" data-code="KeyM" aria-label="Sound on or off"><i></i>sound</button>
     </div>
   </div>
   <p class="help"><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> move · <kbd>Space</kbd> or <kbd>Z</kbd> jump (hold to jump higher) · <kbd>Esc</kbd> pause · <kbd>M</kbd> sound · <kbd>`</kbd> debug overlay. Gamepads work too.</p>
