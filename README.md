@@ -68,6 +68,7 @@ engine.start(new Hello());
 | [`hello`](examples/hello) | One scene, one entity, physics and input, in about 40 lines. |
 | [`platformer`](examples/platformer) | **Cinder**, a complete pixel-art platformer: ASCII level, autotiling, coyote time and jump buffering, squash and stretch, enemies, stomping, spikes, a jump mushroom, a moving platform, checkpoints, parallax, particles, synthesized sound and music, pause/title/end scenes and on-screen touch buttons. |
 | [`arena`](examples/arena) | A top-down shooter built from shapes: zero gravity, mouse and twin-stick aiming, crowds of bodies pushing each other, waves on timers, spawn telegraphs with tweens. |
+| [`fourscore`](examples/fourscore) | **Fourscore**, a life simulator in the style of BitLife: school, careers, money, love, family, crime and prison, one year at a time, then carry on as your child. The rules are plain, tested functions over a JSON state; the page is HTML and SVG, using Kiln's seeded `Random` and synth audio without the canvas. |
 
 ## How it fits together
 

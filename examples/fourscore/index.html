@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fourscore</title>
+<meta name="claude:search" content="Fourscore is a text-based life simulator game, in the style of BitLife. The player is born at random, ages one year at a time, and makes choices about school, work, money, love, family and crime until they die and earn a ribbon, then can continue as one of their children. An illustrated landscape goes from dawn to night as the character ages.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&family=Figtree:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--sky:#7cc4d8;--low:#ffe6b0;
+--bg:light-dark(#fff,#15202b);--ink:light-dark(#142a35,#eef3f2);--soft:light-dark(#50646d,#a5b6bd);--fill:light-dark(#edf3f2,#223240);--line:light-dark(#d5e0df,#32454f);
+--hot:light-dark(#d63a20,#ff7a5c);--good:light-dark(#1f7446,#74d39a);--btn:#d63a20;--display:Gabarito,"Trebuchet MS",system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:linear-gradient(var(--sky),var(--low));color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{border:0;cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+h1,h2,h3,p,ul{margin:0;padding:0}
+h1,h2,h3{font-family:var(--display);font-weight:800;line-height:1.08;text-wrap:balance}
+#app{height:100%;max-width:1080px;margin:auto;display:grid;grid-template:auto auto minmax(0,1fr) auto/minmax(0,1fr);background:var(--bg)}
+#scene{position:relative;height:clamp(170px,31vh,300px);overflow:hidden}
+#scene svg{width:100%;height:100%;display:block}
+.corner{position:absolute;top:10px;right:10px;display:flex;gap:8px}
+.corner button{height:44px;padding:0 14px;border-radius:22px;background:#142a35d9;color:#fff;font-weight:700;font-size:14px}
+#who{padding:12px 16px 10px;border-bottom:1px solid var(--line)}
+.name{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.name h1{font-size:clamp(23px,5.6vw,32px);overflow-wrap:anywhere}
+.cash{font:800 22px/1 var(--display);font-variant-numeric:tabular-nums;white-space:nowrap}
+.neg{color:var(--hot)}
+.sub{color:var(--soft);font-size:15px;margin-top:2px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:4px 14px;margin-top:10px;font-size:13px;font-weight:500}
+.stats div{display:flex;justify-content:space-between}
+.bar{grid-column:1/-1;height:8px;border-radius:4px;background:var(--line);overflow:hidden;display:block}
+.bar i{display:block;height:100%;border-radius:4px;background:var(--c,var(--ink));transition:width .5s}
+.stats .stat{display:block}.stat span{display:flex;justify-content:space-between}.stat b{font-variant-numeric:tabular-nums}
+#log{overflow-y:auto;padding:4px 16px 18px;overscroll-behavior:contain}
+.year{display:grid;grid-template-columns:52px minmax(0,1fr);padding:10px 0;border-bottom:1px solid var(--line)}
+.year h3{font-size:22px;color:var(--soft)}
+.year:last-child{border:0}.year:last-child h3{color:var(--hot);font-size:32px;line-height:.85}
+.year p{max-width:64ch}.year p+p{margin-top:5px}
+.t-good{color:var(--good);font-weight:500}.t-bad{color:var(--hot);font-weight:500}.t-big{font-weight:700}
+nav{display:grid;grid-template-columns:1fr 1fr 92px 1fr 1fr;align-items:center;gap:4px;padding:8px 8px max(8px,env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}
+nav button{background:none;min-height:58px;border-radius:12px;font-size:13px;font-weight:700;display:grid;justify-items:center;align-content:center;gap:3px}
+nav button:hover{background:var(--fill)}
+nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav #age{background:var(--btn);color:#fff;height:68px;border-radius:20px;font:800 19px/1.05 var(--display);box-shadow:0 4px 0 #8c2110;transition:transform .08s,box-shadow .08s}
+nav #age small{font:500 13px Figtree,sans-serif}
+nav #age:active{transform:translateY(4px);box-shadow:none}
+dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:560px;max-height:88%;background:var(--bg);color:var(--ink);border-radius:22px 22px 0 0;overflow:hidden}
+dialog[open]{display:flex;flex-direction:column;animation:up .2s ease-out}
+dialog::backdrop{background:#0b1a24a6}
+@keyframes up{from{transform:translateY(24px);opacity:0}}
+.head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 18px 10px}
+.head h2,.event h2{font-size:26px}
+.x{width:44px;height:44px;border-radius:50%;background:var(--fill);font-size:22px;line-height:1;flex:none}
+.body{overflow-y:auto;padding:0 18px 22px;overscroll-behavior:contain}
+.body h3{font-size:18px;margin:20px 0 6px}.body h3:first-child{margin-top:4px}
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 0;border-bottom:1px solid var(--line);background:none;text-align:left}
+button.row:not(:disabled):hover{background:var(--fill)}
+.row>span:not(.end):not(.face){flex:1}.row b{display:block;font-weight:700}.row small,.note{color:var(--soft);font-size:14px;display:block}
+.row:disabled{cursor:default}.row:disabled b{color:var(--soft);font-weight:500}
+.end{flex:none;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.face{width:52px;height:52px;border-radius:50%;background:linear-gradient(var(--sky),var(--low));overflow:hidden;flex:none}
+.face svg{width:100%;height:100%;display:block}
+.gone .face{filter:grayscale(1);opacity:.6}
+.row .bar{width:100%;max-width:200px;margin-top:5px;height:6px}
+.pill{min-height:44px;padding:0 16px;border-radius:22px;background:var(--fill);font-weight:700;flex:none}
+.pill:hover{background:var(--line)}.pill:disabled{opacity:.5;cursor:default}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.event{padding:24px 20px 20px;overflow-y:auto}
+.event .face{display:block;width:92px;height:92px;margin-bottom:12px}
+.event p{font-size:18px;margin:8px 0 18px}
+.choice{display:block;width:100%;min-height:52px;padding:12px 16px;margin-top:8px;border-radius:14px;background:var(--fill);text-align:left;font-weight:700}
+.choice:hover{background:var(--line)}
+.main{background:var(--btn);color:#fff;text-align:center}.main:hover{background:#b92f17}
+.delta{display:flex;flex-wrap:wrap;gap:4px 16px;font-weight:700;margin-bottom:12px}
+.up{color:var(--good)}.down{color:var(--hot)}
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+label{font-size:14px;font-weight:700;display:grid;gap:4px}
+input,select{width:100%;height:48px;padding:0 12px;border-radius:12px;border:2px solid var(--line);background:var(--bg);font-size:16px}
+.wide{grid-column:1/-1}
+.rib{display:inline-block;background:var(--btn);color:#fff;font:800 24px/1 var(--display);padding:13px 34px 13px 18px;clip-path:polygon(0 0,100% 0,calc(100% - 15px) 50%,100% 100%,0 100%);margin:10px 0 4px}
+.badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px 16px}
+.badges b{display:block;font-family:var(--display);font-size:17px}.badges .got b{color:var(--hot)}.badges .no b{color:var(--soft)}
+@media(min-width:860px){
+body{display:grid;padding:24px}
+#app{width:100%;max-height:860px;border-radius:26px;overflow:hidden;grid-template:minmax(0,1fr) auto auto/minmax(0,1.08fr) minmax(0,1fr);box-shadow:0 24px 60px #0b1a2440}
+#scene{height:auto;grid-row:1}#who{grid-row:2/4;grid-column:1;border:0;padding:18px 24px 22px}#log{grid-row:1/3;grid-column:2;padding:12px 26px}nav{grid-row:3;grid-column:2}
+.name h1{font-size:34px}.cash{font-size:26px}
+dialog{margin:auto;border-radius:22px}}
+@media(max-height:560px) and (max-width:859px){#scene{height:110px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="scene"></div>
+  <section id="who" aria-label="You"></section>
+  <section id="log" aria-label="Journal" tabindex="0"></section>
+  <nav aria-label="Your life"></nav>
+</div>
+<dialog id="dlg" aria-live="polite"></dialog>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
