@@ -9,13 +9,16 @@ import { City, type CityHost, type Option } from './city';
 import { avatar, court, petAvatar, scene, sky } from './art';
 import { CREW, CAREERS, COUNTRIES, COURSES, GRAD_COURSES, RIBBONS, careerOf, illnessOf } from './content';
 import {
-  Ctx, STAT_LABEL, ageUp, apply, arrest, bigGame, budget, buy, canBuy, choose, continueAs, currentEvent, enrol, funding, inSchool, jobTitle, leaveJob, living,
+  Ctx, STAT_LABEL, ageUp, arrest, bigGame, budget, buy, canBuy, choose, continueAs, currentEvent, enrol, experience, funding, inSchool, jobTitle, leaveJob, living,
   money, netWorth, newLife, personById, relation, rollBirth, royalTitle, sell, settle, upgrade, whyNot, type Funding,
 } from './sim';
+import { GIFTS, interestOf, spark, traitOf, trust, workOf } from './love';
 import { room } from './rooms';
+import { CLUBS, EFFORT, SUBJECTS, crowd, honours, learning, letter, mark, toggleClub } from './school';
 import { STREET_LIMIT, askOut, attack, befriend, caught, fenceCar, mug, pickpocket, raid, stealCar, talk } from './street';
 import { PLACES, Town, type PlaceId } from './town';
 import type { Gender, Life, Person, StatName } from './types';
+import { HOURS, interview, ladder, pay, stressOf } from './work';
 
 interface Album {
   lives: { name: string; years: string; age: number; cause: string; ribbon: string }[];
@@ -156,31 +159,91 @@ function renderMain(): void {
 const row = (what: string, title: string, sub: string, end = '', off = false) =>
   `<button class="row" data-do="${what}" ${off ? 'disabled' : ''}><span><b>${esc(title)}</b><small>${esc(sub)}</small></span>${end ? `<span class="end">${end}</span>` : ''}</button>`;
 const fact = (title: string, end: string, tone = '') => `<div class="row"><span>${esc(title)}</span><span class="end ${tone}">${end}</span></div>`;
+const tie = (p: Person) => (p.best ? 'best friend' : relation(p));
+const meter = (label: string, v: number, note = String(Math.round(v))) => `<div class="meter-row"><span>${esc(label)}</span>${bar(v, v < 25 ? 'var(--hot)' : 'var(--ink)')}<span class="end">${esc(note)}</span></div>`;
+const personRow = (p: Person) => `<button class="row ${p.alive ? '' : 'gone'}" data-do="open:person:${p.id}" ${p.alive ? '' : 'disabled'}>${face(p)}<span><b>${esc(p.first)} ${esc(p.surname)}</b><small>${p.alive ? `${cap(tie(p))}, ${p.age}${workOf(p) && p.kind !== 'classmate' ? `, ${workOf(p)}` : ''}` : `${cap(tie(p))}, died aged ${p.age}`}</small>${p.alive ? bar(p.bond, p.bond < 25 ? 'var(--hot)' : 'var(--ink)') : ''}</span></button>`;
+/** One choice out of a few, with a line saying what the current one does. */
+const setting = (what: string, options: [string, string][], now: number) => `<div class="tabs" role="group">${options.map(([label], i) => `<button data-do="${what}:${i}" aria-pressed="${i === now}">${label}</button>`).join('')}</div><p class="note">${options[now][1]}.</p>`;
+const actionRows = (s: Life, group: string) => available(s).filter((a) => a.group === group).map((a) => {
+  const why = blocked(s, a);
+  return row(`do:${a.id}`, a.label, why ?? a.hint, a.cost ? money(a.cost) : '', !!why);
+}).join('');
+
+/** Actions with one person, by heading. The last group takes whatever is left. */
+const PERSON_GROUPS: [string, string[] | null][] = [
+  ['Commitment', ['propose', 'wed', 'elope', 'move-in', 'baby', 'prenup', 'future', 'reunite', 'flirt', 'make-friend', 'best']],
+  ['Romance', ['date-night', 'getaway', 'love-note', 'confess', 'counselling']],
+  ['Raising them', ['read', 'homework', 'praise', 'pocket', 'ground', 'fees', 'deposit']],
+  ['Together', null],
+  ['Trouble', ['argue', 'phone', 'copy', 'split', 'divorce', 'murder']],
+];
+const TROUBLE = PERSON_GROUPS[4][1]!;
+const together = (id: string) => !TROUBLE.includes(id);
+
+function schoolTab(s: Life): string {
+  const sc = s.school;
+  let h = '';
+  if (learning(s) && sc) {
+    h += `<h3>${esc(sc.name)}</h3><p>${s.study ? `${esc(s.study.course)}, ${s.study.left} ${s.study.left === 1 ? 'year' : 'years'} to go. ` : ''}Overall you are getting ${letter(s.grades)}, and on course for ${s.study ? honours(s.grades) : s.grades > 80 ? 'top marks' : s.grades > 50 ? 'decent marks' : 'a difficult summer'}.</p>`;
+    h += s.study ? meter('Marks', s.grades, letter(s.grades)) : SUBJECTS.map((name, i) => meter(name, mark(s, i), letter(mark(s, i)))).join('');
+    h += `<h3>How hard you try</h3>${setting('effort', EFFORT, sc.effort)}`;
+    if (!s.study && s.age >= 8) h += `<h3>Favourite subject</h3><p class="note">It improves every year while you focus on it.</p><div class="pills">${SUBJECTS.map((name, i) => `<button class="pill" data-do="focus:${i}" aria-pressed="${sc.focus === i}">${name}</button>`).join('')}</div>`;
+    h += `<h3>Standing</h3>${meter('Popularity', sc.pop)}${meter('Conduct', sc.conduct)}<p class="note">${crowd(sc.pop)}.${sc.stage !== 'university' && sc.conduct < 30 ? ' One more incident and you could be expelled.' : ''}</p>`;
+    if (s.age >= 7) h += `<h3>Clubs, ${sc.clubs.length} of 2</h3>${CLUBS.map((c) => {
+      const mine = sc.clubs.find((x) => x.id === c.id);
+      return row(`club:${c.id}`, c.name, mine ? (mine.lead ? cap(c.lead) : mine.years ? `${mine.years} of 3 years towards leading it` : 'Just joined') : c.hint, mine ? 'Leave' : 'Join', !mine && sc.clubs.length >= 2);
+    }).join('')}`;
+    h += `<h3>This year</h3>${actionRows(s, 'School')}`;
+    h += `<h3>${s.study ? 'On your course' : 'Classmates and teachers'}</h3>${living(s, 'teacher', 'classmate').map(personRow).join('')}`;
+  } else if (s.age < 5) h += '<p>You start school at 5.</p>';
+  else if (learning(s)) h += '<p>Term starts next year.</p>';
+  if (s.degrees.length) h += `<h3>Degrees</h3><p>${s.degrees.map(esc).join(', ')}</p>`;
+  if (s.age >= 18 && !s.study) {
+    if (s.education < 1) return `${h}<p>University needs a finished school education.</p>`;
+    const courses = COURSES.filter((c) => !s.degrees.includes(c));
+    const grads = s.education >= 2 ? GRAD_COURSES.filter((g) => !s.degrees.includes(g.name) && (!g.from || g.from.some((f) => s.degrees.includes(f)))) : [];
+    h += `<h3>University</h3><p class="note">Four years. Your course decides which jobs open up.</p><div class="pills">${courses.map((c) => `<button class="pill" data-do="open:course:${c}">${c}</button>`).join('')}</div>`;
+    if (grads.length) h += `<h3>Graduate school</h3><div class="pills">${grads.map((g) => `<button class="pill" data-do="open:course:${g.name}">${g.name}</button>`).join('')}</div>`;
+  }
+  return h || '<p>You left school early. The library is still open.</p>';
+}
+
+function jobTab(s: Life): string {
+  let h = '';
+  const { job } = s;
+  if (job) {
+    const { ranks } = careerOf(job.career);
+    const step = ladder(s);
+    const stress = stressOf(job);
+    h += `<h3>${esc(jobTitle(s))}</h3><p>${esc(cap(job.employer))}, ${money(pay(job))} a year${job.years ? `, ${job.years} ${job.years === 1 ? 'year' : 'years'} in this role` : ''}.</p>${meter('Performance', job.perf)}<div class="meter-row"><span>Stress</span>${bar(stress, stress > 70 ? 'var(--hot)' : 'var(--ink)')}<span class="end">${Math.round(stress)}</span></div>
+<p class="note">${job.perf < 25 ? 'You are close to being fired. ' : ''}${stress > 70 ? 'You are heading for burnout. ' : ''}${stress > 55 ? 'Stress is costing you happiness.' : job.perf > 74 ? 'Good enough for a bonus.' : ''}</p>
+<h3>Hours</h3>${setting('hours', HOURS, job.hours ?? 1)}
+<h3>Career ladder</h3><ol class="ladder">${ranks.map((name, i) => `<li class="${i < job.rank ? 'done' : i === job.rank ? 'now' : ''}">${esc(name)}</li>`).join('')}</ol>${step ? `<p class="note">For ${esc(step.next.toLowerCase())} you need:</p>${step.needs.map((n) => `<p class="need ${n.ok ? 'ok' : ''}">${n.text}. <b>${n.ok ? 'Done.' : 'Not yet.'}</b></p>`).join('')}` : '<p class="note">This is as high as it goes.</p>'}
+<h3>This year</h3>${actionRows(s, 'Work')}${row('quit', s.age >= 60 ? 'Retire' : 'Quit', s.age >= 60 ? 'With a pension' : 'It goes on your record as experience')}`;
+    const team = living(s, 'boss', 'colleague').sort((a, b) => Number(b.kind === 'boss') - Number(a.kind === 'boss'));
+    if (team.length) h += `<h3>Boss and colleagues</h3>${team.map(personRow).join('')}`;
+  } else h += `<p>${s.pension ? 'You are retired.' : s.age < 13 ? 'You can take a paper round at 13.' : 'You do not have a job at the moment.'}</p>`;
+  if (s.cv?.length) h += `<h3>Work history</h3>${[...s.cv].reverse().map((x) => `<div class="row"><span><b>${esc(careerOf(x.career).ranks[x.rank])}</b><small>${esc(cap(x.employer))}</small></span><span class="end note">Age ${x.from === x.to ? x.from : `${x.from} to ${x.to}`}</span></div>`).join('')}`;
+  return h;
+}
+
+function hiringTab(s: Life): string {
+  if (s.age < 13) return '<p>You can take a paper round at 13.</p>';
+  const list = s.openings.map((o, i) => ({ o, i, why: whyNot(s, careerOf(o.career)) })).filter(({ o, why }) => !why || (careerOf(o.career).minAge ?? 18) <= s.age).sort((a, b) => Number(!!a.why) - Number(!!b.why) || b.o.salary - a.o.salary);
+  return `<p class="note">Careers start with an interview. Experience, an internship and good honours all help.</p>${list.map(({ o, i, why }) => {
+    const rank = experience(s, o.career);
+    return row(`apply:${i}`, careerOf(o.career).ranks[rank], why ?? o.employer, money(o.salary * careerOf(o.career).step ** rank), !!why);
+  }).join('') || '<p>Nobody is hiring. Try again next year.</p>'}`;
+}
+
 const WAY: Record<Funding, string> = { scholarship: 'Scholarship', parents: 'Ask your parents to pay', cash: 'Pay from savings', loan: 'Take a student loan', free: 'Enrol, it is free' };
 
 const SHEETS: Record<string, (s: Life, arg: string) => [string, string]> = {
-  work(s) {
-    let h = '';
+  work(s, tab) {
     if (s.prison > 0) return ['Work & study', '<p>There is a job in the laundry. It is not a career.</p>'];
-    if (inSchool(s) || s.study) h += `<h3>${s.study ? esc(s.study.course) : 'School'}</h3><p>${s.study ? `${s.study.left} ${s.study.left === 1 ? 'year' : 'years'} to go. ` : ''}Your grades are ${Math.round(s.grades)} out of 100.</p>${bar(s.grades)}`;
-    if (s.job) {
-      const c = careerOf(s.job.career);
-      const next = c.ranks[s.job.rank + 1];
-      h += `<h3>${esc(jobTitle(s))}</h3><p>${esc(cap(s.job.employer))}, ${money(s.job.salary)} a year</p>${bar(s.job.perf, s.job.perf < 30 ? 'var(--hot)' : 'var(--ink)')}<p class="note">Performance ${Math.round(s.job.perf)}. ${next ? `Next step: ${next.toLowerCase()}.` : 'This is as high as it goes.'}</p>
-<div class="pills"><button class="pill" data-do="hard" ${s.did.hard ? 'disabled' : ''}>Work harder</button><button class="pill" data-do="raise" ${s.did.raise ? 'disabled' : ''}>Ask for a raise</button><button class="pill" data-do="quit">${s.age >= 60 ? 'Retire' : 'Quit'}</button></div>`;
-    }
-    if (s.degrees.length) h += `<h3>Degrees</h3><p>${s.degrees.map(esc).join(', ')}</p>`;
-    if (s.age >= 18 && !s.study && s.education >= 1) {
-      const courses = COURSES.filter((c) => !s.degrees.includes(c));
-      const grads = s.education >= 2 ? GRAD_COURSES.filter((g) => !s.degrees.includes(g.name) && (!g.from || g.from.some((f) => s.degrees.includes(f)))) : [];
-      h += `<h3>University</h3><p class="note">Four years. Your course decides which jobs open up.</p><div class="pills">${courses.map((c) => `<button class="pill" data-do="open:course:${c}">${c}</button>`).join('')}</div>`;
-      if (grads.length) h += `<h3>Graduate school</h3><div class="pills">${grads.map((g) => `<button class="pill" data-do="open:course:${g.name}">${g.name}</button>`).join('')}</div>`;
-    }
-    if (s.age >= 13) {
-      const list = s.openings.map((o, i) => ({ o, i, why: whyNot(s, careerOf(o.career)) })).filter(({ o, why }) => !why || (careerOf(o.career).minAge ?? 18) <= s.age).sort((a, b) => Number(!!a.why) - Number(!!b.why) || b.o.salary - a.o.salary);
-      h += `<h3>Hiring this year</h3>${list.map(({ o, i, why }) => row(`apply:${i}`, careerOf(o.career).ranks[0], why ?? o.employer, money(o.salary), !!why)).join('') || '<p>Nobody is hiring. Try again next year.</p>'}`;
-    } else h += `<p class="note">${s.age < 5 ? 'You start school at 5.' : ''} You can take a paper round at 13.</p>`;
-    return ['Work & study', h];
+    const at = tab || (learning(s) ? 'school' : s.job ? 'job' : s.age >= 18 ? 'find' : 'school');
+    const tabs = `<div class="tabs" role="group" aria-label="Section">${[['school', s.age >= 18 ? 'Study' : 'School'], ['job', 'Job'], ['find', 'Hiring']].map(([id, label]) => `<button data-do="open:work:${id}" aria-pressed="${at === id}">${label}</button>`).join('')}</div>`;
+    return ['Work & study', tabs + (at === 'school' ? schoolTab(s) : at === 'job' ? jobTab(s) : hiringTab(s))];
   },
   course(s, name) {
     const g = GRAD_COURSES.find((x) => x.name === name);
@@ -205,23 +268,48 @@ const SHEETS: Record<string, (s: Life, arg: string) => [string, string]> = {
     return ['Money', h];
   },
   people(s) {
-    const groups: [string, Person['kind'][]][] = [['Partner', ['partner']], ['Children', ['child']], ['Parents', ['mother', 'father']], ['Siblings', ['sibling']], ['Friends', ['friend']], ['Pets', ['pet']], ['Out of touch', ['ex']]];
-    const h = groups.map(([label, kinds]) => {
-      const list = s.people.filter((p) => kinds.includes(p.kind)).sort((a, b) => Number(b.alive) - Number(a.alive) || b.age - a.age);
-      return list.length ? `<h3>${label}</h3>${list.map((p) => `<button class="row ${p.alive ? '' : 'gone'}" data-do="open:person:${p.id}" ${p.alive ? '' : 'disabled'}>${face(p)}<span><b>${esc(p.first)} ${esc(p.surname)}</b><small>${p.alive ? `${cap(relation(p))}, ${p.age}` : `${cap(relation(p))}, died aged ${p.age}`}</small>${p.alive ? bar(p.bond, p.bond < 25 ? 'var(--hot)' : 'var(--ink)') : ''}</span></button>`).join('')}` : '';
-    }).join('');
-    return ['People', h];
+    const groups: [string, Person['kind'][]][] = [['Partner', ['partner']], ['Children', ['child']], ['Parents', ['mother', 'father']], ['Siblings', ['sibling']], ['Friends', ['friend']], ['At work', ['boss', 'colleague']], [s.study ? 'On your course' : 'At school', ['teacher', 'classmate']], ['Pets', ['pet']], ['Out of touch', ['ex']]];
+    return ['People', groups.map(([label, kinds]) => {
+      const list = s.people.filter((p) => kinds.includes(p.kind)).sort((a, b) => Number(b.alive) - Number(a.alive) || kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || b.age - a.age);
+      return list.length ? `<h3>${label}</h3>${list.map(personRow).join('')}` : '';
+    }).join('')];
   },
   person(s, id) {
     const p = personById(s, Number(id))!;
-    const work = p.species || p.age < 18 ? '' : p.income ? `Earns about ${money(p.income)} a year. ` : 'Not working. ';
-    return [`${p.first} ${p.surname}`.trim(), `<div class="row">${face(p)}<span><b>${cap(relation(p))}, ${p.age}</b><small>${work}Closeness ${Math.round(p.bond)} of 100</small>${bar(p.bond, p.bond < 25 ? 'var(--hot)' : 'var(--ink)')}</span></div>${personActions(s, p).map((a) => {
-      const why = personBlocked(s, p, a);
-      return row(`with:${a.id}:${p.id}`, a.label, why ?? (a.cost ? money(a.cost) : ''), '', !!why);
-    }).join('')}`];
+    const work = workOf(p);
+    const facts: string[] = [];
+    if (work) facts.push(`${cap(work)}${p.income && p.age < 67 ? `, earns about ${money(p.income)} a year` : ''}.`);
+    if (!p.species && p.age >= 5) facts.push(p.known || p.kind === 'partner' ? `${traitOf(p).name}: ${traitOf(p).about}. Loves ${interestOf(p)}.` : 'You do not know them that well yet.');
+    if (p.met && p.met > 0 && p.kind !== 'child') facts.push(`In your life since you were ${p.met}.`);
+    let h = `<div class="row">${face(p)}<span><b>${cap(tie(p))}, ${p.age}</b><small>Closeness ${Math.round(p.bond)} of 100</small>${bar(p.bond, p.bond < 25 ? 'var(--hot)' : 'var(--ink)')}</span></div><p>${facts.map(esc).join(' ')}</p>`;
+    if (p.kind === 'partner') {
+      const t = traitOf(p);
+      const ok = t.met(s, p);
+      h += meter('Trust', trust(p)) + meter('Spark', spark(p)) + `<p class="need ${ok ? 'ok' : ''}">${p.first} needs ${t.need}. <b>${ok ? 'You have that covered.' : 'Not yet this year.'}</b></p>`;
+    }
+    if (p.kind === 'child' && p.age < 18) h += meter(p.age < 5 ? 'Curiosity' : 'Doing at school', p.smarts);
+    const list = personActions(s, p);
+    const used = new Set<string>();
+    for (const [label, ids] of PERSON_GROUPS) {
+      const mine = list.filter((a) => !used.has(a.id) && (ids ? ids.includes(a.id) : together(a.id)));
+      mine.forEach((a) => used.add(a.id));
+      if (mine.length) h += `<h3>${label}</h3>${mine.map((a) => {
+        const why = personBlocked(s, p, a);
+        const pick = a.id === 'gift' && !p.species;
+        return row(pick ? `open:gift:${p.id}` : `with:${a.id}:${p.id}`, a.label, why ?? (pick ? 'Choose something they would love' : a.cost ? money(a.cost) : ''), '', !!why);
+      }).join('')}`;
+    }
+    if (p.memories?.length) h += `<h3>Your story</h3>${[...p.memories].reverse().map((m) => `<p class="memory"><b>${m.age}</b>${esc(m.text)}</p>`).join('')}`;
+    return [`${p.first} ${p.surname}`.trim(), h];
+  },
+  gift(s, id) {
+    const p = personById(s, Number(id))!;
+    const done = !!s.did[`gift:${p.id}`];
+    return [`A present for ${p.first}`, `<p>${p.known || p.kind === 'partner' ? `${esc(p.first)} loves ${interestOf(p)}.` : `You are not sure what ${esc(p.first)} likes. Getting to know them first would help.`}</p>${GIFTS.map((g) => row(`with:gift:${p.id}:${g.id}`, g.name, s.money < g.cost ? 'You cannot afford it' : '', money(g.cost), done || s.money < g.cost)).join('')}<button class="choice" data-do="open:person:${p.id}">Back to ${esc(p.first)}</button>`];
   },
   todo(s) {
-    const list = available(s);
+    // School and work have a panel of their own.
+    const list = available(s).filter((a) => a.group !== 'School' && a.group !== 'Work');
     const first = ['Inside', 'Basketball'];
     const groups = [...new Set(list.map((a) => a.group))].sort((a, b) => first.indexOf(b) - first.indexOf(a));
     const ill = s.illnesses.length ? `<p class="t-bad">You have ${s.illnesses.map((i) => illnessOf(i.id).name).join(' and ')}.</p>` : '';
@@ -246,7 +334,8 @@ const SHEETS: Record<string, (s: Life, arg: string) => [string, string]> = {
     const list = available(s).filter((a) => place.includes(a.id));
     let h = '';
     if (id === 'home') h += row('leave-city', 'Go inside', 'Back to your journal');
-    if (id === 'work') h += (s.job ? row('hard', 'Work harder', jobTitle(s), '', !!s.did.hard) + row('raise', 'Ask for a raise', money(s.job.salary), '', !!s.did.raise) : '') + (s.age >= 13 ? row('open:work', 'See who is hiring', 'Jobs and courses') : '');
+    if (id === 'work') h += (s.job ? row('open:work:job', 'Your desk', jobTitle(s)) : '') + (s.age >= 13 ? row('open:work:find', 'See who is hiring', 'Jobs this year') : '');
+    if (id === 'school' && learning(s)) h += row('open:work:school', 'Marks, clubs and classmates', s.school?.name ?? '');
     if (id === 'dealer') h += s.age >= 18 ? row('open:money', 'Look at homes and cars', 'Buy, sell or get a mortgage') : '';
     if (id === 'police' && s.flags.unsolved) h += row('surrender', 'Confess to murder', 'It has been on your mind');
     h += list.map((a) => {
@@ -329,7 +418,7 @@ function gameView(g: NonNullable<typeof game>): string {
 
 /** What each building offers: the same actions as the Do panel, in the place you would go for them. */
 const PLACE_ACTIONS: Record<PlaceId, string[]> = {
-  home: ['meditate', 'practise-writing', 'practise-music', 'post', 'dating-app'], work: ['embezzle'], school: ['study', 'tryout', 'practise-acting', 'driving-test'],
+  home: ['meditate', 'practise-writing', 'practise-music', 'post', 'dating-app'], work: ['work-hard', 'raise', 'promotion', 'slack', 'embezzle'], school: ['study', 'extra-help', 'skip', 'mingle', 'prank', 'campus-party', 'tryout', 'practise-acting', 'driving-test'],
   gym: ['gym', 'practise-sport'], library: ['library', 'study', 'write-book'], hospital: ['doctor', 'therapy', 'surgery'], bank: [], museum: [],
   casino: ['casino', 'lottery', 'races'], club: ['club', 'date-f', 'date-m', 'fling'], cafe: ['friend', 'date-f', 'date-m', 'volunteer'], shop: ['shoplift', 'haircut', 'spa'],
   police: [], airport: ['holiday', 'emigrate'], dealer: [], docks: ['crew-join', 'crew-job', 'crew-leave', 'con'], shelter: ['dog', 'volunteer'], court: ['big-game', 'practise-basketball', 'tryout'],
@@ -460,6 +549,9 @@ function renderDialog(): void {
     html = `<div class="event">${now.ctx.p ? face(now.ctx.p) : ''}<h2>${esc(now.event.title)}</h2><p>${esc(now.text)}</p>${now.choices.map((c, i) => `<button class="choice" data-do="choose:${i}">${esc(c.label)}</button>`).join('')}</div>`;
   } else if (sheet === 'end' && s.death) html = epitaph(s);
   else if (sheet) {
+    // The panel may be about someone who has died, or left with the job they came with.
+    const about = /^(?:person|gift):(\d+)/.exec(sheet);
+    if (about && !personById(s, Number(about[1]))?.alive) sheet = 'people';
     const [name, ...arg] = sheet.split(':');
     const [title, body] = SHEETS[name](s, arg.join(':'));
     html = `<div class="head"><h2>${esc(title)}</h2><button class="x" data-do="close" aria-label="Close">×</button></div><div class="body">${body}</div>`;
@@ -513,6 +605,13 @@ function begin(next: Life | null): void {
   finish();
 }
 
+/** Changes a setting: nothing happens yet, so there is nothing to announce. */
+function tweak(run: (s: Life) => void): void {
+  run(life!);
+  audio.play('tick');
+  finish();
+}
+
 const COMMANDS: Record<string, (arg: string, arg2: string) => void> = {
   age() {
     const s = life!;
@@ -532,30 +631,15 @@ const COMMANDS: Record<string, (arg: string, arg2: string) => void> = {
   ok() {
     outcome = null;
     if (life!.death) sheet = 'end';
-    // The panel may be about someone who has just left, or no longer apply.
-    const p = sheet.startsWith('person:') ? personById(life!, Number(sheet.slice(7))) : undefined;
-    if (p && !p.alive) sheet = 'people';
     render();
   },
   choose: (i) => act(() => choose(life!, rng, Number(i))),
-  apply: (i) => act((c) => apply(c, Number(i))),
+  apply: (i) => act((c) => interview(c, Number(i))),
   quit: () => act(leaveJob),
-  hard: () => act((c) => {
-    c.s.did.hard = 1;
-    c.perf(c.r.int(7, 13));
-    c.stat('happy', -3);
-    return 'You stayed late, answered everything, and learned where the light switches are.';
-  }),
-  raise: () => act((c) => {
-    c.s.did.raise = 1;
-    const job = c.s.job!;
-    if (c.r.chance((job.perf - 40) / 70)) {
-      job.salary = Math.round(job.salary * 1.08);
-      return `You asked, and it worked. You now earn ${money(job.salary)} a year.`;
-    }
-    c.perf(-5);
-    return 'Your boss laughed, then saw your face, then said "let\'s circle back".';
-  }),
+  effort: (n) => tweak((s) => (s.school!.effort = Number(n) as 0 | 1 | 2)),
+  focus: (n) => tweak((s) => (s.school!.focus = s.school!.focus === Number(n) ? -1 : Number(n))),
+  hours: (n) => tweak((s) => (s.job!.hours = Number(n) as 0 | 1 | 2)),
+  club: (id) => act((c) => toggleClub(c, id)),
   enrol(course, way) {
     sheet = 'work';
     act((c) => enrol(c, course, way as Funding));
@@ -590,7 +674,11 @@ const COMMANDS: Record<string, (arg: string, arg2: string) => void> = {
   },
   surrender: () => act((c) => arrest(c, 'murder', 18)),
   do: (id) => id === 'big-game' ? startGame() : id === 'emigrate' ? open('emigrate') : act((c) => perform(ACTIONS.find((a) => a.id === id)!, c)),
-  with: (id, who) => act((c) => performWith(PERSON_ACTIONS.find((a) => a.id === id)!, c), personById(life!, Number(who))),
+  with(id, rest) {
+    const [who, choice = ''] = rest.split(':');
+    if (id === 'gift') sheet = `person:${who}`;
+    act((c) => performWith(PERSON_ACTIONS.find((a) => a.id === id)!, new Ctx(c.s, c.r, c.p, choice)), personById(life!, Number(who)));
+  },
   heir: (id) => begin(continueAs(life!, Number(id), rng)),
   rebirth: () => begin(null),
   abandon: () => begin(null),

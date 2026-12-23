@@ -3,7 +3,8 @@ export type Gender = Sex | 'x';
 export type StatName = 'happy' | 'health' | 'smarts' | 'looks';
 export type SkillName = 'music' | 'sport' | 'basketball' | 'acting' | 'writing';
 export type Tone = 'good' | 'bad' | 'big';
-export type Kind = 'mother' | 'father' | 'sibling' | 'friend' | 'partner' | 'ex' | 'child' | 'pet';
+export type Kind = 'mother' | 'father' | 'sibling' | 'friend' | 'partner' | 'ex' | 'child' | 'pet'
+  | 'classmate' | 'teacher' | 'colleague' | 'boss';
 
 /** Appearance, as indexes into the palettes in portrait.ts. */
 export interface Look {
@@ -35,6 +36,17 @@ export interface Person {
   /** An ex who was once a partner, rather than a lapsed friend. */
   romance?: boolean;
   species?: 'dog' | 'cat';
+  /** Partners only, 0..100. */
+  trust?: number;
+  spark?: number;
+  /** You have asked what they are like. */
+  known?: boolean;
+  best?: boolean;
+  degree?: boolean;
+  /** Your age when you met. */
+  met?: number;
+  /** Lines from the journal that were about them. */
+  memories?: { age: number; text: string }[];
 }
 
 export interface Job {
@@ -45,6 +57,33 @@ export interface Job {
   /** Years in the current rank. */
   years: number;
   employer: string;
+  /** 0 short, 1 normal, 2 long. */
+  hours?: 0 | 1 | 2;
+  stress?: number;
+  /** Your age when you started. */
+  since?: number;
+}
+
+export interface PastJob {
+  career: string;
+  rank: number;
+  employer: string;
+  from: number;
+  to: number;
+}
+
+export interface School {
+  name: string;
+  stage: 'primary' | 'secondary' | 'university';
+  pop: number;
+  conduct: number;
+  /** 0 coast, 1 keep up, 2 work hard. */
+  effort: 0 | 1 | 2;
+  /** Index of the favourite subject, or -1. */
+  focus: number;
+  /** How far each subject is above or below the overall mark. */
+  offsets: number[];
+  clubs: { id: string; years: number; lead?: boolean }[];
 }
 
 export interface Opening {
@@ -78,6 +117,11 @@ export interface Pending {
   person?: number;
   /** Someone the player has not met yet (a possible date). */
   stranger?: Person;
+  /** For events in several steps: which question, how many so far, and the score. */
+  n?: number;
+  step?: number;
+  score?: number;
+  offer?: Opening;
 }
 
 export interface Hoops {
@@ -124,6 +168,8 @@ export interface Life {
   droppedOut: boolean;
   degrees: string[];
   study: Study | null;
+  school?: School | null;
+  cv?: PastJob[];
   job: Job | null;
   pension: number;
   yearsWorked: number;

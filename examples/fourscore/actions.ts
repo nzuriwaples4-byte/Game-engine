@@ -2,7 +2,10 @@
 import { COUNTRIES, CREW, countryOf, illnessOf } from './content';
 import { addFriend, addPet } from './events';
 import { Ctx, arrest, bigGame, canConceive, clamp, endRelationship, haveChild, inSchool, isPro, living, meetSomeone, money, parentsOf, partnerOf, settle } from './sim';
+import { LOVE_ACTIONS, giveGift } from './love';
+import { SCHOOL_ACTIONS, leaveSchool } from './school';
 import type { Kind, Life, Person } from './types';
+import { WORK_ACTIONS, endJob } from './work';
 
 export interface Action {
   id: string;
@@ -47,6 +50,8 @@ const practise = (skill: 'music' | 'sport' | 'basketball' | 'acting' | 'writing'
 });
 
 export const ACTIONS: Action[] = [
+  ...SCHOOL_ACTIONS,
+  ...WORK_ACTIONS,
   { id: 'gym', group: 'Body and mind', label: 'Work out', hint: 'Health, a little looks', ages: [12, 100], prison: 'also', run: (c) => (c.stat('health', c.r.int(3, 7)), c.stat('looks', c.r.int(0, 3)), c.r.pick(['You lifted something heavy and put it back where it was.', 'You ran until the podcast ended.', 'You did yoga, and briefly understood your spine.'])) },
   { id: 'meditate', group: 'Body and mind', label: 'Meditate', hint: 'Happiness', ages: [8, 110], prison: 'also', run: (c) => (c.stat('happy', c.r.int(3, 7)), c.stat('health', 1), 'You thought about nothing, then about lunch, then about nothing.') },
   { id: 'doctor', group: 'Body and mind', label: 'See a doctor', hint: 'Treats illness', limit: 2, when: (s) => s.illnesses.length > 0, run: (c) => {
@@ -69,7 +74,6 @@ export const ACTIONS: Action[] = [
   { id: 'spa', group: 'Body and mind', label: 'Get a makeover', hint: 'Looks', ages: [16, 100], cost: 400, run: (c) => (c.stat('looks', c.r.int(2, 6)), c.stat('happy', 2), 'You left looking expensive.') },
   { id: 'surgery', group: 'Body and mind', label: 'Cosmetic surgery', hint: 'Looks, with a risk', ages: [21, 90], cost: 12000, run: (c) => (c.r.chance(0.82) ? (c.stat('looks', c.r.int(10, 20)), 'Nobody can say what is different, only that something is.') : (c.stat('looks', -18), c.stat('health', -8), 'You look permanently surprised, and now you are.')) },
 
-  { id: 'study', group: 'Learn', label: 'Study harder', hint: 'Grades and smarts', when: (s) => inSchool(s) || !!s.study, run: (c) => ((c.s.grades = clamp(c.s.grades + 9)), c.stat('smarts', 3), c.stat('happy', -2), 'You made flashcards, and then actually used them.') },
   { id: 'library', group: 'Learn', label: 'Go to the library', hint: 'Smarts', ages: [4, 110], prison: 'also', run: (c) => (c.stat('smarts', c.r.int(2, 5)), 'You went in for one book and left with six.') },
   practise('music', 'Practise the piano', 'Music skill', ['The neighbours have stopped knocking.', 'You can now play the fast bit slowly.']),
   practise('sport', 'Train with a team', 'Sport skill, health', ['You were first to the ball for once.', 'The coach nodded. The coach never nods.']),
@@ -106,6 +110,7 @@ export const ACTIONS: Action[] = [
     c.stat('happy', 6);
     if (!c.r.chance(0.4)) return 'Nobody knows. You have started jumping whenever your phone buzzes.';
     c.bond(-45, p);
+    p.trust = 10;
     c.stat('happy', -12);
     c.log(`${p.first} found out about your affair.`, 'bad');
     return `${p.first} read the messages. All of them, out loud.`;
@@ -136,8 +141,8 @@ export const ACTIONS: Action[] = [
     const to = c.choice ? countryOf(c.choice) : r.pick(COUNTRIES.filter((x) => x.name !== s.country));
     s.country = to.name;
     s.city = r.pick(to.cities);
-    s.job = null;
-    s.study = null;
+    endJob(c);
+    leaveSchool(c);
     if (s.flags.royal) { s.flags.royal = 0; s.flags.monarch = 0; c.log('You gave up your title to live abroad.'); }
     s.flags.countries = (s.flags.countries ?? 1) + 1;
     c.stat('happy', 8);
@@ -225,29 +230,33 @@ export interface PersonAction {
 const human: Kind[] = ['mother', 'father', 'sibling', 'friend', 'partner', 'ex', 'child'];
 const courting = (tie: Person['tie'][]) => (_s: Life, p: Person) => tie.includes(p.tie);
 
+const around: Kind[] = [...human, 'classmate', 'colleague'];
+
 export const PERSON_ACTIONS: PersonAction[] = [
-  { id: 'time', label: 'Spend time together', minAge: 3, run: (c) => (c.bond(c.r.int(6, 13)), c.stat('happy', 3), c.p.kind === 'pet' ? `You and ${c.p.first} went on a very long walk, some of it carried.` : c.r.pick([`You and ${c.p.first} cooked something ambitious and ordered pizza.`, `You and ${c.p.first} walked and talked until the streetlights came on.`, `You lost to ${c.p.first} at cards, four times.`])) },
-  { id: 'talk', label: 'Have a proper conversation', minAge: 6, kinds: human, when: (_s, p) => p.age >= 5, run: (c) => (c.r.chance(0.75) ? (c.bond(c.r.int(4, 9)), `${c.p.first} told you something they had never told anyone.`) : (c.bond(-4), 'It turned into a conversation about politics.')) },
-  { id: 'gift', label: 'Give a present', minAge: 16, cost: 150, run: (c) => (c.r.chance(0.8) ? (c.bond(c.r.int(8, 16)), `${c.p.first} loved it.`) : (c.bond(-2), `${c.p.first} asked, very politely, whether you kept the receipt.`)) },
+  ...LOVE_ACTIONS.filter((a) => a.id === 'know'),
+  { id: 'time', label: 'Spend time together', minAge: 3, kinds: [...around, 'pet'], run: (c) => (c.bond(c.r.int(6, 13)), c.stat('happy', 3), c.p.kind === 'pet' ? `You and ${c.p.first} went on a very long walk, some of it carried.` : c.r.pick([`You and ${c.p.first} cooked something ambitious and ordered pizza.`, `You and ${c.p.first} walked and talked until the streetlights came on.`, `You lost to ${c.p.first} at cards, four times.`])) },
+  { id: 'talk', label: 'Have a proper conversation', minAge: 6, kinds: [...around, 'teacher', 'boss'], when: (_s, p) => p.age >= 5, run: (c) => (c.r.chance(0.75) ? (c.bond(c.r.int(4, 9)), `${c.p.first} told you something they had never told anyone.`) : (c.bond(-4), 'It turned into a conversation about politics.')) },
+  { id: 'gift', label: 'Give a present', minAge: 16, cost: 40, kinds: [...around, 'pet'], run: giveGift },
   { id: 'money', label: 'Ask for money', minAge: 10, kinds: ['mother', 'father'], run: (c) => { if (c.r.chance(c.p.bond / 130) && c.s.familyWealth > 500) { const n = Math.round(Math.min(c.s.familyWealth * 0.04, 6000) * c.r.range(0.3, 1)); c.s.familyWealth -= n; c.cash(n); c.bond(-3); return `${c.p.first} gave you ${money(n)}, and a look.`; } c.bond(-5); return `${c.p.first} explained where money comes from.`; } },
-  { id: 'compliment', label: 'Pay a compliment', minAge: 4, kinds: human, run: (c) => (c.r.chance(0.82) ? (c.bond(c.r.int(3, 7)), `You told ${c.p.first} something true and kind. It landed.`) : (c.bond(-3), `${c.p.first} asked what you want.`)) },
+  { id: 'compliment', label: 'Pay a compliment', minAge: 4, kinds: around, run: (c) => (c.r.chance(0.82) ? (c.bond(c.r.int(3, 7)), `You told ${c.p.first} something true and kind. It landed.`) : (c.bond(-3), `${c.p.first} asked what you want.`)) },
   { id: 'movie', label: 'Go to the cinema', minAge: 8, cost: 30, kinds: human, when: (_s, p) => p.age >= 4, run: (c) => (c.bond(c.r.int(4, 9)), c.stat('happy', 2), `You and ${c.p.first} whispered the whole way through. Row F was furious.`) },
   { id: 'concert', label: 'Go to a concert', minAge: 14, cost: 160, kinds: human, when: (_s, p) => p.age >= 12, run: (c) => (c.bond(c.r.int(7, 13)), c.stat('happy', 5), `You and ${c.p.first} sang every word, some of them correct.`) },
-  { id: 'date-night', label: 'Plan a date night', minAge: 18, cost: 120, kinds: ['partner'], run: (c) => (c.bond(c.r.int(8, 15)), c.stat('happy', 5), c.r.pick(['Candles, pasta, and a violinist who would not leave.', 'You got lost on the way, and that was the best part.', 'You split a pudding, unevenly, and lied about it.'])) },
-  { id: 'getaway', label: 'Take a romantic weekend away', minAge: 18, cost: 1400, kinds: ['partner'], run: (c) => (c.bond(c.r.int(13, 22)), c.stat('happy', 10), `You and ${c.p.first} did not look at a phone for two days.`) },
+  { id: 'date-night', label: 'Plan a date night', minAge: 18, cost: 120, kinds: ['partner'], run: (c) => ((c.p.spark = clamp((c.p.spark ?? 65) + 14)), c.bond(c.r.int(8, 15)), c.stat('happy', 5), c.r.pick(['Candles, pasta, and a violinist who would not leave.', 'You got lost on the way, and that was the best part.', 'You split a pudding, unevenly, and lied about it.'])) },
+  { id: 'getaway', label: 'Take a romantic weekend away', minAge: 18, cost: 1400, kinds: ['partner'], run: (c) => ((c.p.spark = clamp((c.p.spark ?? 65) + 20)), c.bond(c.r.int(13, 22)), c.stat('happy', 10), `You and ${c.p.first} did not look at a phone for two days.`) },
   { id: 'surprise', label: 'Throw a surprise party', minAge: 18, cost: 500, kinds: human, run: (c) => (c.r.chance(0.8) ? (c.bond(c.r.int(12, 20)), c.stat('happy', 5), `${c.p.first} screamed, then cried, then ate the whole letter F.`) : (c.bond(-4), `${c.p.first} hates surprises, and now also balloons.`)) },
   { id: 'move-in', label: 'Move in together', minAge: 18, kinds: ['partner'], when: (_s, p) => !p.livein && p.tie !== 'married', run: (c) => { if (!c.r.chance((c.p.bond - 25) / 55)) { c.bond(-8); return `${c.p.first} likes having ${c.p.sex === 'f' ? 'her' : 'his'} own front door.`; } c.p.livein = true; c.bond(8); c.stat('happy', 8); c.log(`You and ${c.p.first} moved in together.`, 'good'); return `You own two kettles now. Neither of you will give yours up.`; } },
-  { id: 'counselling', label: 'Go to couples counselling', minAge: 18, cost: 350, kinds: ['partner'], when: (_s, p) => p.bond < 65, run: (c) => (c.r.chance(0.72) ? (c.bond(c.r.int(12, 24)), 'You learned to say "I feel" before the bit about the towels.') : (c.bond(-6), 'You agreed on one thing: you both disliked the counsellor.')) },
+  { id: 'counselling', label: 'Go to couples counselling', minAge: 18, cost: 350, kinds: ['partner'], when: (_s, p) => p.bond < 65, run: (c) => (c.r.chance(0.72) ? ((c.p.trust = clamp((c.p.trust ?? 60) + 20)), c.bond(c.r.int(12, 24)), 'You learned to say "I feel" before the bit about the towels.') : (c.bond(-6), 'You agreed on one thing: you both disliked the counsellor.')) },
   { id: 'prenup', label: 'Ask for a prenup', minAge: 18, cost: 900, kinds: ['partner'], when: (_s, p) => p.tie === 'engaged' && !p.prenup, run: (c) => { if (c.r.chance(c.p.bond / 120)) { c.p.prenup = true; c.bond(-6); return `${c.p.first} signed it, and pressed very hard with the pen.`; } c.bond(-16); return `${c.p.first} would like to know how long you have been planning the divorce.`; } },
   { id: 'reunite', label: 'Ask to get back together', minAge: 18, kinds: ['ex'], when: (s, p) => !!p.romance && p.age >= 18 && !partnerOf(s), run: (c) => { if (!c.r.chance(c.p.bond / 95)) { c.bond(-6); c.stat('happy', -5); return `${c.p.first} has "moved on", and says it twice.`; } c.p.kind = 'partner'; c.p.tie = 'dating'; c.p.prenup = false; c.bond(30); c.stat('happy', 10); c.log(`You and ${c.p.first} got back together.`, 'good'); return `You and ${c.p.first} agree that it will be different this time.`; } },
-  { id: 'argue', label: 'Pick a fight', minAge: 4, kinds: human, run: (c) => (c.bond(-c.r.int(10, 22)), c.stat('happy', -2), `You said something you had been saving. ${c.p.first} had been saving something too.`) },
+  { id: 'argue', label: 'Pick a fight', minAge: 4, kinds: [...around, 'teacher', 'boss'], run: (c) => (c.bond(-c.r.int(10, 22)), c.stat('happy', -2), `You said something you had been saving. ${c.p.first} had been saving something too.`) },
   { id: 'propose', label: 'Propose', minAge: 18, cost: 1500, kinds: ['partner'], when: courting(['dating']), run: (c) => { if (c.r.chance((c.p.bond - 35) / 50)) { c.p.tie = 'engaged'; c.bond(12); c.stat('happy', 14); c.log(`You and ${c.p.first} got engaged.`, 'big'); return `${c.p.first} said yes before you finished the sentence.`; } c.bond(-15); c.stat('happy', -12); return `${c.p.first} looked at the ring, then at the exit.`; } },
-  { id: 'wed', label: 'Get married', minAge: 18, cost: 4000, kinds: ['partner'], when: courting(['engaged']), run: (c) => { c.p.tie = 'married'; c.s.flags.marriedAt = c.s.age; c.bond(15); c.stat('happy', 18); c.log(`You married ${c.p.first} ${c.p.surname}.`, 'big'); return `You married ${c.p.first} under a slightly wonky arch, and an uncle cried first.`; } },
+  { id: 'wed', label: 'Plan the wedding', minAge: 18, kinds: ['partner'], when: courting(['engaged']), run: (c) => (c.s.pending.unshift({ id: 'wedding', person: c.p.id }), '') },
   { id: 'elope', label: 'Elope', minAge: 18, cost: 200, kinds: ['partner'], when: courting(['engaged']), run: (c) => { c.p.tie = 'married'; c.s.flags.marriedAt = c.s.age; c.bond(10); c.stat('happy', 14); parentsOf(c.s).forEach((p) => c.bond(-8, p)); c.log(`You eloped with ${c.p.first} ${c.p.surname}.`, 'big'); return 'Two witnesses, borrowed from the café next door. It was perfect.'; } },
   { id: 'baby', label: 'Try for a baby', minAge: 18, kinds: ['partner'], when: canConceive, run: (c) => { if (c.r.chance(0.55)) { const k = haveChild(c, c.p); c.bond(6); return `It's a ${k.sex === 'f' ? 'girl' : 'boy'}. ${k.first} has your eyes and ${c.p.first}'s volume.`; } c.stat('happy', -3); return 'No luck this year.'; } },
+  ...LOVE_ACTIONS.filter((a) => a.id !== 'know'),
   { id: 'split', label: 'Break up', minAge: 18, kinds: ['partner'], when: courting(['dating', 'engaged']), run: (c) => endRelationship(c, c.p) },
   { id: 'divorce', label: 'File for divorce', minAge: 18, kinds: ['partner'], when: courting(['married']), run: (c) => endRelationship(c, c.p) },
-  { id: 'murder', label: 'Plot their murder', minAge: 18, kinds: human, when: (_s, p) => p.age >= 18, run: (c) => (c.s.pending.unshift({ id: 'murder', person: c.p.id }), '') },
+  { id: 'murder', label: 'Plot their murder', minAge: 18, kinds: [...human, 'colleague', 'boss'], when: (_s, p) => p.age >= 18, run: (c) => (c.s.pending.unshift({ id: 'murder', person: c.p.id }), '') },
 ];
 
 export function personActions(s: Life, p: Person): PersonAction[] {

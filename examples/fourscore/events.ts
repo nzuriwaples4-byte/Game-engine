@@ -2,6 +2,7 @@
 // events.ts and sim.ts import each other, but only use one another inside functions.
 import type { Ctx } from './sim';
 import { arrest, meetSomeone, article, clamp, money, murder, endRelationship, haveChild, inSchool, living, makePerson, parentsOf, pick3, relation, sendToPrison, canConceive } from './sim';
+import { leaveSchool } from './school';
 import type { Life, Person } from './types';
 
 interface Base {
@@ -20,7 +21,7 @@ export interface Moment extends Base {
 }
 
 export interface Choice {
-  label: string;
+  label: string | ((c: Ctx) => string);
   when?: (c: Ctx) => boolean;
   run: (c: Ctx) => string;
 }
@@ -82,7 +83,7 @@ export const MOMENTS: Moment[] = [
 
 export const EVENTS: GameEvent[] = [
   // ---- childhood
-  { id: 'veg', title: 'The broccoli', ages: [3, 6], once: true, who: parentsOf, text: (c) => `Your ${relation(c.p)} has put broccoli on your plate and is watching you.`, choices: [
+  { id: 'veg', title: 'The broccoli', ages: [3, 6], once: true, who: (s) => parentsOf(s), text: (c) => `Your ${relation(c.p)} has put broccoli on your plate and is watching you.`, choices: [
     { label: 'Eat it', run: (c) => (c.stat('health', 5), c.bond(4), 'It was fine. You will never admit this.') },
     { label: 'Feed it to the plant', run: (c) => (c.stat('happy', 3), c.stat('smarts', 1), 'The plant has never looked better.') },
     { label: 'Scream until the sun sets', run: (c) => (c.bond(-7), c.stat('happy', 2), 'You win. Everyone is tired.') } ] },
@@ -94,7 +95,7 @@ export const EVENTS: GameEvent[] = [
     { label: 'Sit with them', run: (c) => { const f = addFriend(c); c.stat('happy', 6); return `Their name is ${f.first}. You talk about sharks for an hour and are friends now.`; } },
     { label: 'Wave from a safe distance', run: () => 'They waved back. It was enough for one day.' },
     { label: 'Take their crisps', run: (c) => (c.stat('happy', -3), (c.s.flags.mean = (c.s.flags.mean ?? 0) + 1), 'Cheese and onion. They tasted of shame.') } ] },
-  { id: 'vase', title: 'The vase', ages: [5, 11], once: true, who: parentsOf, text: (c) => `You have broken the vase. The one your ${relation(c.p)} calls "the good one".`, choices: [
+  { id: 'vase', title: 'The vase', ages: [5, 11], once: true, who: (s) => parentsOf(s), text: (c) => `You have broken the vase. The one your ${relation(c.p)} calls "the good one".`, choices: [
     { label: 'Own up', run: (c) => (c.bond(6), `${c.p.first} was cross for ten minutes and proud for longer.`) },
     { label: 'Blame your sibling', when: (c) => siblings(c.s).length > 0, run: (c) => (siblings(c.s).forEach((p) => c.bond(-14, p)), 'It worked. You have made an enemy who lives in your house.') },
     { label: 'Glue it badly', run: (c) => (c.r.chance(0.4) ? 'Nobody has noticed. Nobody will. It leans.' : (c.bond(-8), 'It fell apart during dinner with a small, clear sound.')) } ] },
@@ -120,7 +121,7 @@ export const EVENTS: GameEvent[] = [
     { label: 'Leave early', run: (c) => (c.stat('health', 2), 'You were in bed by ten, and it was glorious.') } ] },
   { id: 'dropout', title: 'Had enough', ages: [16, 17], once: true, when: (c) => inSchool(c.s) && c.s.grades < 45, text: () => 'School is not going well. You could simply stop going.', choices: [
     { label: 'Stick it out', run: (c) => (c.stat('smarts', 3), 'A teacher noticed you trying, and stayed late to help.') },
-    { label: 'Drop out', run: (c) => { c.s.droppedOut = true; c.stat('happy', 6); parentsOf(c.s).forEach((p) => c.bond(-15, p)); c.log('You dropped out of school.', 'bad'); return 'You are free. It is Tuesday, eleven in the morning, and everyone else is busy.'; } } ] },
+    { label: 'Drop out', run: (c) => { c.s.droppedOut = true; leaveSchool(c); c.stat('happy', 6); parentsOf(c.s).forEach((p) => c.bond(-15, p)); c.log('You dropped out of school.', 'bad'); return 'You are free. It is Tuesday, eleven in the morning, and everyone else is busy.'; } } ] },
   { id: 'leave-school', title: 'What now?', ages: [18, 18], manual: true, silent: true, text: () => 'School is over. Everyone at the leaving party keeps asking what you are going to do.', choices: [
     { label: 'Apply to university', run: () => 'Brave. Open Work to choose a course and how to pay for it.' },
     { label: 'Find a job', run: () => 'Sensible. Open Work to see who is hiring this year.' },

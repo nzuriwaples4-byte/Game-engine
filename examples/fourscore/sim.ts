@@ -4,7 +4,10 @@ import {
   CREW, CAREERS, CARS, COUNTRIES, GRAD_COURSES, HOMES, ILLNESSES, careerOf, countryOf, illnessOf, type Career,
 } from './content';
 import { EVENTS, MOMENTS, type GameEvent, type Moment } from './events';
-import type { Asset, Gender, Kind, Life, Look, Person, Sex, SkillName, StatName, Tone } from './types';
+import { LOVE_EVENTS, loveYear } from './love';
+import { SCHOOL_EVENTS, honours, leaveSchool, schoolYear, startSchool, uniName } from './school';
+import type { Asset, Gender, Kind, Life, Look, Opening, Pending, Person, Sex, SkillName, StatName, Tone } from './types';
+import { WORK_EVENTS, endJob, ladder, meetTheTeam, officeYear, pay, promote } from './work';
 
 export const clamp = (n: number, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, n));
 export const money = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
@@ -20,6 +23,8 @@ export class Ctx {
     readonly p: Person = undefined as unknown as Person,
     /** A pick made on the page, such as the country to move to. */
     readonly choice = '',
+    /** The waiting event being answered. */
+    readonly q?: Pending,
   ) {}
   stat(name: StatName, by: number): void {
     this.s.stats[name] = clamp(this.s.stats[name] + by);
@@ -38,6 +43,8 @@ export class Ctx {
   }
   log(text: string, tone?: Tone): void {
     note(this.s, text, tone);
+    const { p } = this;
+    if (p && !p.species && text.includes(p.first)) p.memories = [...(p.memories ?? []), { age: this.s.age, text }].slice(-6);
   }
 }
 
@@ -50,6 +57,9 @@ export function note(s: Life, text: string, tone?: Tone): void {
 // ---- people ----------------------------------------------------------------
 
 export const living = (s: Life, ...kinds: Kind[]) => s.people.filter((p) => p.alive && (kinds.length === 0 || kinds.includes(p.kind)));
+/** People who come with a school or a job, and leave with it. */
+const PASSING: Kind[] = ['classmate', 'teacher', 'colleague', 'boss'];
+export const isPassing = (p: Person) => PASSING.includes(p.kind);
 export const partnerOf = (s: Life) => living(s, 'partner')[0];
 export const parentsOf = (s: Life) => living(s, 'mother', 'father');
 export const personById = (s: Life, id: number | undefined) => s.people.find((p) => p.id === id);
@@ -79,13 +89,28 @@ export function makePerson(s: Life, r: Random, kind: Kind, over: Partial<Person>
   const sex = over.sex ?? r.pick<Sex>(['f', 'm']);
   const age = over.age ?? s.age;
   // Two people with one name make the journal hard to follow.
-  const names = c[sex].filter((n) => n !== s.first && !s.people.some((p) => p.first === n));
+  const names = c[sex].filter((n) => n !== s.first && !s.people.some((p) => p.alive && p.first === n));
   return {
-    id: s.nextId++, kind, sex, age, alive: true,
+    id: s.nextId++, kind, sex, age, alive: true, met: s.age,
     first: r.pick(names.length ? names : c[sex]), surname: r.pick(c.surnames), bond: r.int(45, 75),
     look: randomLook(r, r.pick(c.skins), sex), smarts: r.int(20, 95), looks: r.int(20, 95),
     income: age >= 22 ? r.int(18, 90) * 1000 : 0, ...over,
   };
+}
+
+export function addAcquaintance(c: Ctx, kind: Kind, over: Partial<Person>): Person {
+  const p = makePerson(c.s, c.r, kind, over);
+  c.s.people.push(p);
+  return p;
+}
+
+/** Leaving a school or a job: the closest one stays in touch, and the rest are not mentioned again. */
+export function dropAcquaintances(c: Ctx, ...kinds: Kind[]): void {
+  const { s } = c;
+  const close = living(s, ...kinds).filter((p) => p.bond >= 70 && (p.kind === 'classmate' || p.kind === 'colleague')).sort((a, b) => b.bond - a.bond)[0];
+  if (close) close.kind = 'friend';
+  s.people = s.people.filter((p) => !kinds.includes(p.kind));
+  s.pending = s.pending.filter((q) => q.person === undefined || !!personById(s, q.person));
 }
 
 /** Children take after both parents. */
@@ -189,8 +214,8 @@ export function continueAs(old: Life, childId: number, r: Random): Life {
   const heirs = Math.max(1, living(old, 'child').length);
   const share = Math.max(0, Math.round((netWorth(old) * 0.8) / heirs));
   const spouse = partnerOf(old);
-  if (spouse?.tie === 'married') s.people.push({ ...spouse, kind: spouse.sex === 'f' ? 'mother' : 'father', bond: r.int(50, 90), tie: undefined });
-  for (const sib of living(old, 'child')) if (sib.id !== kid.id) s.people.push({ ...sib, kind: 'sibling', bond: r.int(40, 85) });
+  if (spouse?.tie === 'married') s.people.push({ ...spouse, kind: spouse.sex === 'f' ? 'mother' : 'father', bond: r.int(50, 90), tie: undefined, memories: undefined, met: undefined });
+  for (const sib of living(old, 'child')) if (sib.id !== kid.id) s.people.push({ ...sib, kind: 'sibling', bond: r.int(40, 85), memories: undefined, met: undefined });
   if (s.age >= 18) {
     s.education = 1;
     if (s.age >= 22 && s.stats.smarts > 55) {
@@ -204,7 +229,7 @@ export function continueAs(old: Life, childId: number, r: Random): Life {
   refreshMarkets(s, r);
   if (s.age >= 22) {
     const o = s.openings.find((x) => !careerOf(x.career).partTime && !whyNot(s, careerOf(x.career)));
-    if (o) startJob(s, o.career, o.employer, o.salary);
+    if (o) startJob(new Ctx(s, r), o);
   }
   return s;
 }
@@ -238,7 +263,7 @@ export function budget(s: Life): BudgetLine[] {
   const lines: BudgetLine[] = [];
   const add = (label: string, amount: number) => amount !== 0 && lines.push({ label, amount: Math.round(amount) });
   if (s.prison > 0) return lines;
-  if (s.job) add('Salary after tax', s.job.salary * (s.job.salary < 12000 ? 0.95 : s.job.salary < 120000 ? 0.74 : 0.6));
+  if (s.job) add('Salary after tax', pay(s.job) * (s.job.salary < 12000 ? 0.95 : s.job.salary < 120000 ? 0.74 : 0.6));
   add('Pension', s.pension);
   if (s.crew) add('Envelopes of cash', CREW[s.crew.rank][1]);
   if (s.age < 18) return lines;
@@ -274,36 +299,48 @@ export function whyNot(s: Life, c: Career): string | null {
 
 export const STAT_LABEL: Record<StatName, string> = { happy: 'Happiness', health: 'Health', smarts: 'Smarts', looks: 'Looks' };
 
-function startJob(s: Life, career: string, employer: string, salary: number): void {
-  s.job = { career, employer, salary, rank: 0, perf: 55, years: 0 };
+/** The highest rank already held in a career, which is where the next job in it starts. */
+export const experience = (s: Life, career: string) => Math.max(0, ...(s.cv ?? []).filter((x) => x.career === career).map((x) => x.rank));
+
+function startJob(c: Ctx, { career, employer, salary }: Opening): void {
+  const { s } = c;
+  endJob(c);
+  const rank = experience(s, career);
+  s.job = { career, employer, salary: Math.round((salary * careerOf(career).step ** rank) / 100) * 100, rank, perf: 55, years: 0, hours: 1, stress: 30, since: s.age };
   s.pension = 0;
+  meetTheTeam(c);
 }
 
 export function jobTitle(s: Life): string {
   return s.job ? careerOf(s.job.career).ranks[s.job.rank] : '';
 }
 
+/** Applies without an interview. */
 export function apply(c: Ctx, index: number): string {
+  return decide(c, c.s.openings.splice(index, 1)[0], 0);
+}
+
+/** Do they want you? `bonus` is how well the interview went. */
+export function decide(c: Ctx, o: Opening, bonus: number): string {
   const { s, r } = c;
-  const o = s.openings[index];
   const career = careerOf(o.career);
-  s.openings.splice(index, 1);
   const edge = career.stat ? (s.stats[career.stat[0]] - career.stat[1]) / 100 : 0.1;
-  const odds = 0.62 + edge + (s.stats.smarts - 50) / 300 - Math.min(0.35, s.crimes * 0.08);
+  const odds = 0.62 + edge + (s.stats.smarts - 50) / 300 - Math.min(0.35, s.crimes * 0.08) + bonus + (s.flags.intern ? 0.1 : 0) + (s.flags.honours ? 0.08 : 0) + experience(s, o.career) * 0.1;
   if (!r.chance(clamp(odds, 0.15, 0.95))) {
     c.stat('happy', -3);
     return `${o.employer} went with someone else. ${r.pick(['They said you were "a lot".', 'They will keep your details on file, by which they mean the bin.', 'You did call the interviewer "Mum".'])}`;
   }
-  startJob(s, o.career, o.employer, o.salary);
+  startJob(c, o);
+  const { salary } = s.job!;
   c.stat('happy', 6);
-  c.log(`You started work as ${article(jobTitle(s))} at ${o.employer} for ${money(o.salary)} a year.`, 'good');
-  return `You got the job. You are now ${article(jobTitle(s))} at ${o.employer}, on ${money(o.salary)} a year.`;
+  c.log(`You started work as ${article(jobTitle(s))} at ${o.employer} for ${money(salary)} a year.`, 'good');
+  return `You got the job. You are now ${article(jobTitle(s))} at ${o.employer}, on ${money(salary)} a year.`;
 }
 
 export function leaveJob(c: Ctx): string {
   const job = c.s.job!;
   const title = jobTitle(c.s).toLowerCase();
-  c.s.job = null;
+  endJob(c);
   if (c.s.age >= 60) {
     c.s.pension = Math.round(job.salary * 0.45 * Math.min(1, c.s.yearsWorked / 25));
     c.stat('happy', 10);
@@ -341,7 +378,9 @@ export function enrol(c: Ctx, course: string, way: Funding): string {
   if (way === 'cash') c.cash(-total);
   if (way === 'loan') s.studentLoan += total;
   s.study = { kind: grad ? 'graduate' : 'university', course, left: years, fee: total };
-  if (s.job && !careerOf(s.job.career).partTime) s.job = null;
+  if (s.job && !careerOf(s.job.career).partTime) endJob(c);
+  startSchool(c, uniName(s, s.nextId), 'university');
+  s.pending.push({ id: 'halls' });
   c.stat('happy', 6);
   c.log(`You enrolled to study ${course.toLowerCase()}.`, 'good');
   return `You're in. ${years} years of ${course.toLowerCase()} lie ahead${way === 'loan' ? `, and ${money(total)} of debt` : way === 'scholarship' ? ', fully paid by a scholarship' : ''}.`;
@@ -395,7 +434,8 @@ export function haveChild(c: Ctx, other: Person | undefined, adopted = false): P
   if (adopted) kid.look = makePerson(c.s, c.r, 'child', { sex: kid.sex, age: kid.age }).look;
   c.s.people.push(kid);
   c.stat('happy', 14);
-  c.log(adopted ? `You adopted ${kid.first}, aged ${kid.age}.` : `Your ${relation(kid)} ${kid.first} was born.`, 'big');
+  if (!adopted) c.s.pending.push({ id: 'name-baby', person: kid.id });
+  new Ctx(c.s, c.r, kid).log(adopted ? `You adopted ${kid.first}, aged ${kid.age}.` : `Your ${relation(kid)} ${kid.first} was born.`, 'big');
   return kid;
 }
 
@@ -423,8 +463,8 @@ export function sendToPrison(c: Ctx, years: number, why: string): void {
   s.prison = years;
   s.charge = null;
   s.hoops.team = null;
-  s.job = null;
-  s.study = null;
+  endJob(c);
+  leaveSchool(c);
   s.pending = [];
   c.stat('happy', -25);
   c.log(`You were sentenced to ${years} ${years === 1 ? 'year' : 'years'} in prison for ${why}.`, 'bad');
@@ -571,7 +611,7 @@ export function ribbonFor(s: Life): string {
     ['Comfortable', worth >= 1e6],
     ['Never clocked in', s.age >= 60 && s.yearsWorked === 0],
     ['In the red', worth < 0],
-    ['Beloved', living(s).filter((p) => p.kind !== 'pet' && p.kind !== 'ex' && p.bond >= 75).length >= 5],
+    ['Beloved', living(s).filter((p) => p.kind !== 'pet' && p.kind !== 'ex' && !isPassing(p) && p.bond >= 75).length >= 5],
     ['Contented', s.stats.happy >= 80],
   ];
   return checks.find(([, ok]) => ok)?.[0] ?? 'A quiet life';
@@ -586,6 +626,7 @@ export function ageUp(s: Life, r: Random): void {
   if (s.death || s.pending.length) return;
   const c = new Ctx(s, r);
   const costs = budget(s);
+  loveYear(c);
   s.age++;
   s.did = {};
   s.log.push({ age: s.age, lines: [] });
@@ -622,6 +663,10 @@ function yearOfPeople(c: Ctx): void {
   const { s, r } = c;
   for (const p of living(s)) {
     p.age++;
+    if (isPassing(p)) {
+      c.bond(r.int(-3, 2), p);
+      continue;
+    }
     if (p.kind !== 'child' || p.age > 16) c.bond(-r.int(0, p.kind === 'friend' || p.kind === 'partner' ? 4 : 2), p);
     const dies = p.kind === 'pet' ? p.age > 9 && r.chance((p.age - 8) * 0.07) : p.age > 25 && r.chance(mortality(p.age, 62));
     if (dies) {
@@ -666,10 +711,13 @@ function yearOfPeople(c: Ctx): void {
 }
 
 function yearOfSchool(c: Ctx): void {
-  const { s, r } = c;
-  if (inSchool(s) || s.study) s.grades = clamp(s.grades * 0.6 + s.stats.smarts * 0.4 + r.int(-6, 6));
+  const { s } = c;
+  schoolYear(c);
   if (s.age === 5) c.log(`You started school. Your teacher says you ${s.stats.smarts > 60 ? 'ask excellent questions' : 'are very good at snack time'}.`, 'big');
-  if (s.age === 11 && !s.droppedOut) c.log('You moved up to secondary school.', 'big');
+  if (s.age === 11 && !s.droppedOut) {
+    c.log('You moved up to secondary school.', 'big');
+    s.pending.push({ id: 'new-school' });
+  }
   if (s.age === 18 && !s.droppedOut) {
     s.education = 1;
     c.log(`You finished school with ${s.grades > 80 ? 'top marks' : s.grades > 50 ? 'decent marks' : 'marks best left undiscussed'}.`, 'big');
@@ -679,11 +727,12 @@ function yearOfSchool(c: Ctx): void {
     c.stat('smarts', 2);
     if (--s.study.left <= 0) {
       const { kind, course } = s.study;
-      s.study = null;
+      leaveSchool(c);
+      if (s.grades >= 78) s.flags.honours = 1;
       s.degrees.push(course);
       s.education = kind === 'graduate' ? 3 : (Math.max(2, s.education) as 2 | 3);
       c.stat('happy', 12);
-      c.log(`You graduated in ${course.toLowerCase()}.`, 'big');
+      c.log(`You graduated in ${course.toLowerCase()}, with ${honours(s.grades)}.`, 'big');
     }
   }
 }
@@ -696,22 +745,17 @@ function yearOfWork(c: Ctx): void {
   s.yearsWorked++;
   job.years++;
   c.perf(r.int(-7, 6) + (s.stats.happy - 50) / 25);
+  const edge = officeYear(c);
   if (career.fame) s.fame = clamp(s.fame + career.fame * (job.rank + 1));
   if (career.maxAge && s.age > career.maxAge + 6) {
-    s.job = null;
+    endJob(c);
     c.log(`${job.employer} let you go. Your knees had already told you.`, 'bad');
   } else if (job.perf < 14) {
-    s.job = null;
+    endJob(c);
     c.stat('happy', -12);
     c.log(`You were fired from ${job.employer}.`, 'bad');
-  } else if (job.rank < career.ranks.length - 1 && job.years >= 2 + job.rank * 2 && job.perf > 62 && r.chance(0.22 + (job.perf - 62) / 90)) {
-    job.rank++;
-    job.years = 0;
-    job.salary = Math.round((job.salary * career.step) / 100) * 100;
-    job.perf = 58;
-    if (job.rank === career.ranks.length - 1) s.flags.topRank = 1;
-    c.stat('happy', 9);
-    c.log(`You were promoted to ${jobTitle(s).toLowerCase()}, on ${money(job.salary)} a year.`, 'good');
+  } else if (ladder(s)?.needs.every((n) => n.ok) && r.chance(0.1 + edge + (job.perf - 62) / 90)) {
+    promote(c);
   } else {
     job.salary = Math.round(job.salary * 1.015);
   }
@@ -745,7 +789,7 @@ function yearOfMoney(c: Ctx, costs: BudgetLine[]): void {
 
 function yearOfBody(c: Ctx): void {
   const { s, r } = c;
-  const close = living(s).filter((p) => p.bond > 65).length;
+  const close = living(s).filter((p) => p.bond > 65 && !isPassing(p)).length;
   const base = 46 + Math.min(16, close * 3);
   c.stat('happy', Math.round((base - s.stats.happy) * 0.14) + r.int(-4, 4));
   c.stat('health', s.age < 45 ? r.int(-3, 2) : -r.int(0, 1 + Math.floor((s.age - 40) / 14)));
@@ -774,6 +818,9 @@ function yearOfBody(c: Ctx): void {
     }
   }
 }
+
+const allEvents = (): GameEvent[] => (every ??= [...EVENTS, ...SCHOOL_EVENTS, ...WORK_EVENTS, ...LOVE_EVENTS]);
+let every: GameEvent[] | undefined;
 
 // ---- events ----------------------------------------------------------------
 
@@ -807,7 +854,7 @@ function yearOfEvents(c: Ctx): void {
     }
   }
   if (!s.pending.length && s.age >= 3 && r.chance(0.72)) {
-    const all = EVENTS.filter((e) => !e.manual).map((e) => ({ e, cc: candidate(c, e) })).filter((x) => x.cc);
+    const all = allEvents().filter((e) => !e.manual).map((e) => ({ e, cc: candidate(c, e) })).filter((x) => x.cc);
     if (all.length) {
       const { e, cc } = r.pick(all);
       mark(e);
@@ -816,16 +863,17 @@ function yearOfEvents(c: Ctx): void {
   }
 }
 
-export function currentEvent(s: Life, r: Random) {
+export function currentEvent(s: Life, r: Random): { event: GameEvent; ctx: Ctx; text: string; choices: { label: string; run: (c: Ctx) => string }[] } | null {
   const q = s.pending[0];
   if (!q) return null;
-  const event = EVENTS.find((e) => e.id === q.id);
-  if (!event) {
+  const event = allEvents().find((e) => e.id === q.id);
+  // Work events can outlive the job they were about.
+  if (!event || ((q.id === 'shift' || q.id === 'burnout') && !s.job) || (q.person !== undefined && !personById(s, q.person))) {
     s.pending.shift();
-    return null;
+    return currentEvent(s, r);
   }
-  const ctx = new Ctx(s, r, q.stranger ?? personById(s, q.person));
-  return { event, ctx, text: event.text(ctx), choices: event.choices.filter((ch) => !ch.when || ch.when(ctx)) };
+  const ctx = new Ctx(s, r, q.stranger ?? personById(s, q.person), '', q);
+  return { event, ctx, text: event.text(ctx), choices: event.choices.filter((ch) => !ch.when || ch.when(ctx)).map((ch) => ({ label: typeof ch.label === 'string' ? ch.label : ch.label(ctx), run: ch.run })) };
 }
 
 /** Picks a choice in the event on screen; returns what happened. */

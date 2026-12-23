@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Fourscore</title>
-<meta name="claude:search" content="Fourscore is a text-based life simulator game, in the style of BitLife. The player is born at random, ages one year at a time, and makes choices about school, work, basketball, money, love, family, crime and murder until they die and earn a ribbon, then can continue as one of their children. The player can also walk or drive around a top-down city, enter buildings, meet people, commit crimes and run from the police. An illustrated landscape goes from dawn to night as the character ages.">
+<meta name="claude:search" content="Fourscore is a text-based life simulator game, in the style of BitLife. The player is born at random, ages one year at a time, and makes choices about school clubs and exams, job interviews and promotions, basketball, money, love, family, crime and murder until they die and earn a ribbon, then can continue as one of their children. The player can also walk or drive around a top-down city, enter buildings, meet people, commit crimes and run from the police. An illustrated landscape goes from dawn to night as the character ages.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&family=Figtree:wght@400;500;700&display=swap">
@@ -84,6 +84,17 @@ button.row:not(:disabled):hover{background:var(--fill)}
 .row .bar{width:100%;max-width:200px;margin-top:5px;height:6px}
 .pill{min-height:44px;padding:0 16px;border-radius:22px;background:var(--fill);font-weight:700;flex:none}
 .pill:hover{background:var(--line)}.pill:disabled{opacity:.5;cursor:default}
+.pill[aria-pressed=true],.tabs button[aria-pressed=true]{background:var(--ink);color:#fff}
+.tabs{display:flex;gap:4px;margin:8px 0;padding:4px;border-radius:26px;background:var(--fill)}
+.tabs button{flex:1;min-height:44px;padding:0 6px;border-radius:22px;background:none;font-weight:700}
+.meter-row{display:grid;grid-template-columns:108px 1fr 34px;align-items:center;gap:10px;min-height:32px;font-size:15px}
+.meter-row .bar{grid-column:auto}.meter-row .end{text-align:right;font-weight:700}
+.need{padding-left:14px;border-left:4px solid var(--hot);margin:8px 0}.need.ok{border-color:var(--ok,#2f7d4f)}
+.ladder{list-style:none;margin:8px 0;padding:0}.ladder li{position:relative;padding:5px 0 5px 26px;color:var(--soft)}
+.ladder li::before{content:"";position:absolute;left:3px;top:12px;width:8px;height:8px;border:2px solid var(--soft);border-radius:50%}
+.ladder .done{color:inherit}.ladder .done::before{background:var(--ink);border-color:var(--ink)}.ladder .now{color:inherit;font-weight:700}
+.ladder .now::before{left:0;top:9px;width:12px;height:12px;border:3px solid var(--ink)}
+.memory{display:grid;grid-template-columns:34px 1fr;margin:6px 0}
 .pills{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .event{padding:24px 20px 20px;overflow-y:auto}
 .event .face{display:block;width:92px;height:92px;margin-bottom:12px}
