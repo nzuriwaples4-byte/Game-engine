@@ -1,7 +1,7 @@
 // The rules of a life. No DOM in here: every function takes the state (and a seeded Random), so it can be tested.
 import { Random } from '../../src/math/Random';
 import {
-  CAREERS, CARS, COUNTRIES, GRAD_COURSES, HOMES, ILLNESSES, careerOf, countryOf, illnessOf, type Career,
+  CREW, CAREERS, CARS, COUNTRIES, GRAD_COURSES, HOMES, ILLNESSES, careerOf, countryOf, illnessOf, type Career,
 } from './content';
 import { EVENTS, MOMENTS, type GameEvent, type Moment } from './events';
 import type { Asset, Gender, Kind, Life, Look, Person, Sex, SkillName, StatName, Tone } from './types';
@@ -110,11 +110,21 @@ function blankLife(b: Required<BirthOptions>, r: Random): Life {
     version: 1, first: b.first, surname: b.surname, gender: b.gender, country: b.country, city: r.pick(countryOf(b.country).cities),
     birthYear: new Date().getFullYear(), generation: 1, age: 0,
     stats: { happy: r.int(60, 95), health: r.int(70, 100), smarts: r.int(15, 95), looks: r.int(15, 95) },
-    skills: { music: r.int(0, 15), sport: r.int(0, 15), acting: r.int(0, 15), writing: r.int(0, 15) },
+    skills: { music: r.int(0, 15), sport: r.int(0, 15), basketball: r.int(0, 25), acting: r.int(0, 15), writing: r.int(0, 15) },
     fame: 0, look: b.look, money: 0, fund: 0, studentLoan: 0, familyWealth: 0, people: [], nextId: 1, log: [],
     grades: 50, education: 0, droppedOut: false, degrees: [], study: null, job: null, pension: 0, yearsWorked: 0,
-    openings: [], market: [], assets: [], illnesses: [], prison: 0, crimes: 0, flags: { countries: 1 }, did: {}, pending: [], death: null,
+    openings: [], market: [], assets: [], illnesses: [], prison: 0, crimes: 0, heat: 0, charge: null, crew: null, hoops: { team: null, seasons: 0, points: 0, rings: 0, form: -1 }, flags: { countries: 1 }, did: {}, pending: [], death: null,
   };
+}
+
+/** Fills in what lives saved by older versions of the game do not have. */
+export function upgrade(s: Life): Life {
+  s.skills.basketball ??= 10;
+  s.heat ??= 0;
+  s.charge ??= null;
+  s.crew ??= null;
+  s.hoops ??= { team: null, seasons: 0, points: 0, rings: 0, form: -1 };
+  return s;
 }
 
 export function newLife(r: Random, opts: BirthOptions = {}): Life {
@@ -185,7 +195,9 @@ export function continueAs(old: Life, childId: number, r: Random): Life {
 function refreshMarkets(s: Life, r: Random): void {
   const open = CAREERS.filter((c) => !whyNot(s, c));
   const rest = CAREERS.filter((c) => whyNot(s, c));
-  const chosen = [...r.shuffle(open).slice(0, 7), ...r.shuffle(rest).slice(0, 4)];
+  // Talent gets noticed: a skilled player always hears about jobs that want that skill.
+  const wanted = open.filter((c) => c.skill);
+  const chosen = [...wanted, ...r.shuffle(open.filter((c) => !c.skill)).slice(0, 7), ...r.shuffle(rest).slice(0, 4)];
   s.openings = chosen.map((c) => ({ career: c.id, employer: r.pick(c.employers), salary: Math.round((c.pay * r.range(0.9, 1.15)) / 100) * 100 }));
   const offer = (kind: Asset['kind'], list: [string, number][], n: number) =>
     r.shuffle([...list]).slice(0, n).map(([name, base]): Asset => ({ id: s.nextId++, kind, name, value: Math.round((base * r.range(0.8, 1.3)) / 100) * 100, loan: 0 }));
@@ -208,6 +220,7 @@ export function budget(s: Life): BudgetLine[] {
   if (s.prison > 0) return lines;
   if (s.job) add('Salary after tax', s.job.salary * (s.job.salary < 12000 ? 0.95 : s.job.salary < 120000 ? 0.74 : 0.6));
   add('Pension', s.pension);
+  if (s.crew) add('Envelopes of cash', CREW[s.crew.rank][1]);
   if (s.age < 18) return lines;
   const spouse = partnerOf(s);
   if (spouse?.tie === 'married') add(`${spouse.first}'s share`, spouse.income * 0.3);
@@ -287,7 +300,7 @@ export function funding(s: Life, years: number): { fee: number; ways: Funding[] 
   if (countryOf(s.country).freeUniversity) return { fee: 0, ways: ['free'] };
   const fee = 14000;
   const ways: Funding[] = [];
-  if (s.grades >= 82) ways.push('scholarship');
+  if (s.grades >= 82 || s.skills.basketball >= 55) ways.push('scholarship');
   if (parentsOf(s).some((p) => p.bond >= 55) && s.familyWealth >= fee * years) ways.push('parents');
   if (s.money >= fee * years) ways.push('cash');
   ways.push('loan');
@@ -384,11 +397,112 @@ export function endRelationship(c: Ctx, p: Person): string {
 export function sendToPrison(c: Ctx, years: number, why: string): void {
   const { s } = c;
   s.prison = years;
+  s.charge = null;
+  s.hoops.team = null;
   s.job = null;
   s.study = null;
   s.pending = [];
   c.stat('happy', -25);
   c.log(`You were sentenced to ${years} ${years === 1 ? 'year' : 'years'} in prison for ${why}.`, 'bad');
+}
+
+/** Everything that ends in handcuffs goes through a trial, except as a minor. */
+export function arrest(c: Ctx, name: string, years: number): string {
+  c.s.charge = { name, years };
+  c.s.pending.unshift({ id: 'trial' });
+  c.stat('happy', -8);
+  c.log(`You were arrested for ${name}.`, 'bad');
+  return `You are arrested for ${name}. The trial is set.`;
+}
+
+/** What a death leaves you, whoever caused it. */
+function inherit(c: Ctx): void {
+  const { s } = c;
+  if (parentsOf(s).length > 0 || s.familyWealth <= 1000) return;
+  const share = Math.round((s.familyWealth * 0.9) / (1 + living(s, 'sibling').length));
+  c.cash(share);
+  s.familyWealth = 0;
+  c.log(`You inherited ${money(share)}.`);
+}
+
+/** Resolves an attempt on `c.p`. `skill` is the chance it works, `noise` how much the police notice. */
+export function murder(c: Ctx, skill: number, noise: number, win: string): string {
+  const { s, r, p } = c;
+  s.crimes++;
+  if (!r.chance(skill)) {
+    p.bond = 0;
+    c.stat('happy', -10);
+    if (r.chance(0.5)) return `${p.first} survived, and knew exactly who to blame. ${arrest(c, 'attempted murder', r.int(6, 12))}`;
+    s.heat = clamp(s.heat + noise);
+    c.log(`${p.first} had a narrow escape, and has stopped returning your calls.`, 'bad');
+    return `It went wrong. ${p.first} survived, and suspects you, but cannot prove it.`;
+  }
+  const who = relation(p);
+  const married = p.tie === 'married';
+  p.alive = false;
+  s.flags.kills = (s.flags.kills ?? 0) + 1;
+  s.flags.unsolved = (s.flags.unsolved ?? 0) + 1;
+  s.heat = clamp(s.heat + noise + (married ? 15 : 0));
+  c.stat('happy', -Math.round(6 + p.bond / 5));
+  for (const other of living(s)) if (other.kind !== 'pet' && other.kind !== 'ex') c.bond(-r.int(2, 10), other);
+  c.log(`You murdered your ${who}, ${p.first}, aged ${p.age}.`, 'bad');
+  if (p.kind === 'partner') s.flags.marriedAt = 0;
+  if (p.kind === 'mother' || p.kind === 'father') inherit(c);
+  if (married && p.income > 0) {
+    c.cash(p.income * 2);
+    c.log(`The life insurance paid ${money(p.income * 2)}. The insurer took notes.`);
+  }
+  return win;
+}
+
+// ---- basketball ------------------------------------------------------------
+
+export const isPro = (s: Life) => s.job?.career === 'basketball';
+
+/** The year's big game: five shots, `made` of which went in. */
+export function bigGame(c: Ctx, made: number): string {
+  const { s, r } = c;
+  s.hoops.form = made;
+  c.skill('basketball', 2 + made);
+  c.stat('happy', made * 3 - 6);
+  const line = `You made ${made} of 5.`;
+  if (s.prison > 0) return `${line} ${made >= 3 ? 'The whole block is wearing your number, in marker pen.' : 'The guards won. They will never stop mentioning it.'}`;
+  if (isPro(s)) {
+    c.perf(made * 6 - 12);
+    if (r.chance(made * 0.17 - 0.25 + s.job!.rank * 0.05)) {
+      s.hoops.rings++;
+      s.fame = clamp(s.fame + 8);
+      c.cash(s.job!.salary * 0.25);
+      c.log(`You won the championship with the ${s.job!.employer}.`, 'big');
+      return `${line} The last one dropped as the buzzer went. You are champions, and the bonus is ${money(s.job!.salary * 0.25)}.`;
+    }
+    c.log(`You made ${made} of 5 in the play-offs, and went home without the ring.`);
+    return `${line} ${made >= 3 ? 'You were brilliant. The other lot were better.' : 'The highlights will not include you.'}`;
+  }
+  if (s.hoops.team) {
+    const won = made >= 3;
+    c.log(`You ${won ? 'won' : 'lost'} the ${s.hoops.team} final, making ${made} of 5.`, won ? 'good' : undefined);
+    return `${line} ${won ? 'They carried you off the court, and only dropped you once.' : 'The bus home was very quiet.'}`;
+  }
+  return `${line} ${made >= 4 ? 'Someone at the park asked who you play for.' : made >= 2 ? 'Next basket wins, you all agreed, nine times.' : 'A child gave you advice. It was good advice.'}`;
+}
+
+function yearOfHoops(c: Ctx): void {
+  const { s, r } = c;
+  const h = s.hoops;
+  if ((h.team === 'school' && !inSchool(s)) || (h.team === 'college' && !s.study)) h.team = null;
+  if (h.team || isPro(s)) {
+    const minutes = isPro(s) ? 0.35 + s.job!.rank * 0.17 : 0.8;
+    const average = Math.max(0.4, s.skills.basketball * 0.31 * minutes + Math.max(0, h.form) + r.range(-2, 2));
+    if (isPro(s)) {
+      h.seasons++;
+      h.points += Math.round(average * 70);
+    }
+    c.skill('basketball', s.age < 30 ? 3 : 0);
+    c.log(`You averaged ${average.toFixed(1)} points a game${isPro(s) ? ` for the ${s.job!.employer}` : ` for your ${h.team} team`}.`);
+  }
+  if (s.age > 31) c.skill('basketball', -r.int(1, 3));
+  h.form = -1;
 }
 
 // ---- time ------------------------------------------------------------------
@@ -412,6 +526,10 @@ export function ribbonFor(s: Life): string {
   const kids = s.people.filter((p) => p.kind === 'child').length;
   const c = s.job ? careerOf(s.job.career) : null;
   const checks: [string, boolean][] = [
+    ['Cold blood', !!s.flags.murderer],
+    ['Perfect crime', !!s.flags.kills],
+    ['The boss', s.crew?.rank === CREW.length - 1],
+    ['Hall of fame', s.hoops.rings >= 3],
     ['Old lag', s.prison > 0],
     ['Long gone', s.age >= 100],
     ['Household name', s.fame >= 70],
@@ -456,6 +574,7 @@ export function ageUp(s: Life, r: Random): void {
   } else {
     yearOfSchool(c);
     yearOfWork(c);
+    yearOfHoops(c);
   }
   yearOfMoney(c, costs);
   yearOfBody(c);
@@ -463,9 +582,12 @@ export function ageUp(s: Life, r: Random): void {
     const worst = s.illnesses.map((i) => illnessOf(i.id)).sort((a, b) => b.toll - a.toll)[0];
     die(s, worst && worst.toll >= 4 && worst.id !== 'flu' ? worst.name : s.age >= 72 ? 'old age' : r.pick(['a heart attack', 'a stroke', 'a road accident', 'a freak umbrella accident']));
   }
+  if (s.crew && !s.prison && r.chance(0.004 * (s.crew.rank + 1))) die(s, 'a disagreement with a rival family');
   settle(s);
   if (s.death) return;
-  if (s.prison === 0) yearOfEvents(c);
+  if (!s.prison && s.flags.unsolved && r.chance(s.heat / 220)) s.pending.push({ id: 'detective' });
+  s.heat = clamp(s.heat * 0.93 - 1);
+  yearOfEvents(c);
   refreshMarkets(s, r);
   if (!s.pending.length && s.log[s.log.length - 1].lines.length === 0) note(s, r.pick(['A quiet year.', 'Nothing much happened, and it was rather nice.', 'The year went by faster than the last one.']));
 }
@@ -481,12 +603,7 @@ function yearOfPeople(c: Ctx): void {
       c.stat('happy', -Math.round(4 + p.bond / 7));
       c.log(`Your ${relation(p)} ${p.first} died, aged ${p.age}.`, 'bad');
       if (p.kind === 'partner') s.flags.marriedAt = 0;
-      if ((p.kind === 'mother' || p.kind === 'father') && parentsOf(s).length === 0 && s.familyWealth > 1000) {
-        const share = Math.round((s.familyWealth * 0.9) / (1 + living(s, 'sibling').length));
-        c.cash(share);
-        s.familyWealth = 0;
-        c.log(`You inherited ${money(share)}.`);
-      }
+      if (p.kind === 'mother' || p.kind === 'father') inherit(c);
       continue;
     }
     if (p.kind === 'child') {
@@ -631,6 +748,7 @@ function yearOfBody(c: Ctx): void {
 
 function candidate(c: Ctx, e: GameEvent | Moment): Ctx | null {
   const { s } = c;
+  if ((s.prison > 0) !== !!e.prison) return null;
   if (s.age < e.ages[0] || s.age > e.ages[1]) return null;
   if (e.once && s.flags[`seen:${e.id}`]) return null;
   if (s.flags[`last:${e.id}`] && s.age - s.flags[`last:${e.id}`] < 6) return null;

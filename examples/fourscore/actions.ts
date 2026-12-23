@@ -1,7 +1,7 @@
 // Things you choose to do. Each action can be done once a year unless it says otherwise.
-import { COUNTRIES, countryOf, illnessOf } from './content';
+import { COUNTRIES, CREW, countryOf, illnessOf } from './content';
 import { addFriend, addPet } from './events';
-import { Ctx, canConceive, clamp, endRelationship, haveChild, inSchool, living, meetSomeone, money, parentsOf, partnerOf, sendToPrison, settle } from './sim';
+import { Ctx, arrest, bigGame, canConceive, clamp, endRelationship, haveChild, inSchool, isPro, living, meetSomeone, money, parentsOf, partnerOf, settle } from './sim';
 import type { Kind, Life, Person } from './types';
 
 export interface Action {
@@ -29,19 +29,18 @@ function crime(c: Ctx, name: string, risk: number, haul: number, years: number, 
       c.log(`You were caught ${name}.`, 'bad');
       return 'You were driven home in a police car, slowly, past everyone you know.';
     }
-    sendToPrison(c, years, name);
-    return `You were caught, and sentenced to ${years} ${years === 1 ? 'year' : 'years'}.`;
+    return arrest(c, name, years);
   }
   c.cash(haul);
   c.log(`You got away with ${name}, and ${money(haul)}.`);
   return `${win} You made ${money(haul)}.`;
 }
 
-const practise = (skill: 'music' | 'sport' | 'acting' | 'writing', label: string, hint: string, lines: string[]): Action => ({
-  id: `practise-${skill}`, group: 'Learn', label, hint, ages: [6, 90], cost: 0, prison: skill === 'writing' ? 'also' : undefined,
+const practise = (skill: 'music' | 'sport' | 'basketball' | 'acting' | 'writing', label: string, hint: string, lines: string[]): Action => ({
+  id: `practise-${skill}`, group: 'Learn', label, hint, ages: [6, 90], cost: 0, prison: skill === 'writing' || skill === 'basketball' ? 'also' : undefined,
   run: (c) => {
     c.skill(skill, c.r.int(7, 13));
-    if (skill === 'sport') c.stat('health', 3);
+    if (skill === 'sport' || skill === 'basketball') c.stat('health', 3);
     c.stat('happy', 2);
     return `${c.r.pick(lines)} Your ${skill} skill is now ${Math.round(c.s.skills[skill])}.`;
   },
@@ -74,8 +73,25 @@ export const ACTIONS: Action[] = [
   { id: 'library', group: 'Learn', label: 'Go to the library', hint: 'Smarts', ages: [4, 110], prison: 'also', run: (c) => (c.stat('smarts', c.r.int(2, 5)), 'You went in for one book and left with six.') },
   practise('music', 'Practise the piano', 'Music skill', ['The neighbours have stopped knocking.', 'You can now play the fast bit slowly.']),
   practise('sport', 'Train with a team', 'Sport skill, health', ['You were first to the ball for once.', 'The coach nodded. The coach never nods.']),
+  practise('basketball', 'Shoot hoops', 'Basketball skill, health', ['Two hundred free throws before breakfast.', 'You can go left now. Nobody will see it coming.', 'You practised the fadeaway until the lights went out.']),
   practise('acting', 'Take an acting class', 'Acting skill', ['You spent an hour being a kettle.', 'You cried on cue, then could not stop.']),
   practise('writing', 'Write every morning', 'Writing skill', ['You filled a notebook, and half of it is good.', 'You cut your favourite sentence, and it hurt, and it helped.']),
+
+  { id: 'big-game', group: 'Basketball', label: 'Play this year\'s big game', hint: 'Five shots, and you take them', ages: [8, 75], prison: 'also', run: (c) => {
+    // Played for real on the page; this is the version for anyone who would rather not.
+    let made = 0;
+    for (let i = 0; i < 5; i++) if (c.r.chance(0.25 + c.s.skills.basketball / 170)) made++;
+    return bigGame(c, made);
+  } },
+  { id: 'tryout', group: 'Basketball', label: 'Try out for the team', hint: 'School or college', ages: [11, 40], when: (s) => !s.hoops.team && !isPro(s) && (s.study ? true : inSchool(s) && s.age >= 11), run: (c) => {
+    const team = c.s.study ? 'college' : 'school';
+    c.skill('basketball', 4);
+    if (!c.r.chance(clamp((c.s.skills.basketball - (team === 'college' ? 30 : 0)) / 45, 0.05, 0.95))) { c.stat('happy', -5); return 'Your name was not on the list. You checked the back of it, too.'; }
+    c.s.hoops.team = team;
+    c.stat('happy', 9);
+    c.log(`You made the ${team} basketball team.`, 'good');
+    return `You made the ${team} team. The jersey is three sizes too big, and you will sleep in it.`;
+  } },
 
   { id: 'friend', group: 'People', label: 'Make a friend', hint: 'Someone new', ages: [4, 110], run: (c) => {
     if (c.r.chance(0.6 + c.s.stats.happy / 300)) { const f = addFriend(c); c.stat('happy', 5); return `You hit it off with ${f.first} ${f.surname}.`; }
@@ -111,6 +127,38 @@ export const ACTIONS: Action[] = [
 
   { id: 'shoplift', group: 'Crime', label: 'Shoplift', hint: 'Small risk, small reward', ages: [10, 100], run: (c) => crime(c, 'shoplifting', 0.3, c.r.int(20, 300), 1, 'You walked out wearing three hats.') },
   { id: 'burgle', group: 'Crime', label: 'Burgle a house', hint: 'Up to 4 years', ages: [16, 90], run: (c) => crime(c, 'burglary', 0.42, c.r.int(1500, 14000), c.r.int(2, 4), 'In through the window, out through the front door.') },
+  { id: 'car-theft', group: 'Crime', label: 'Steal a car', hint: 'Up to 5 years', ages: [16, 90], run: (c) => crime(c, 'car theft', 0.45, c.r.int(3000, 28000), c.r.int(2, 5), 'You were three streets away before you noticed the baby seat, which was, thankfully, empty.') },
+  { id: 'con', group: 'Crime', label: 'Sell a bridge you do not own', hint: 'Fraud, up to 6 years', ages: [18, 95], run: (c) => crime(c, 'fraud', 0.45, c.r.int(5000, 60000), c.r.int(2, 6), 'He asked whether it came with the river. You said yes.') },
+  { id: 'embezzle', group: 'Crime', label: 'Embezzle from work', hint: 'Up to 7 years', ages: [18, 80], when: (s) => !!s.job && s.job.salary > 20000, run: (c) => crime(c, 'embezzlement', 0.45, c.s.job!.salary * c.r.range(0.3, 1.4), c.r.int(3, 7), 'It went down in the accounts as "stationery".') },
+  { id: 'museum', group: 'Crime', label: 'Rob a museum', hint: 'Up to 12 years', ages: [18, 90], when: (s) => s.crimes >= 2, run: (c) => crime(c, 'art theft', 0.66, c.r.int(80, 900) * 1000, c.r.int(6, 12), 'You hung a photocopy in its place. Attendance is up.') },
+
+  { id: 'crew-join', group: 'The family', label: 'Ask to join the family', hint: 'They have heard of you', ages: [18, 70], when: (s) => !s.crew && s.crimes >= 1, run: (c) => {
+    if (!c.r.chance(0.35 + c.s.crimes * 0.12)) return 'They laughed, then stopped, then asked you to leave.';
+    c.s.crew = { rank: 0, respect: 0 };
+    c.log('You joined the family. Not yours, the other kind.', 'big');
+    return 'You kissed a ring and were handed a list of sandwiches to fetch. Everyone starts somewhere.';
+  } },
+  { id: 'crew-job', group: 'The family', label: 'Do a job for the family', hint: 'Money and respect', limit: 2, when: (s) => !!s.crew, run: (c) => {
+    const crew = c.s.crew!;
+    const job = c.r.pick([['smuggling', 'Forty crates of cheese crossed the border, some of them cheese.'], ['extortion', 'Nice shop he had. He agreed that it was.'], ['running an illegal casino', 'The house always wins, and this week you were the house.']]);
+    const text = crime(c, job[0], 0.24, c.r.int(2000, 9000) * (1 + crew.rank * 2), c.r.int(2, 6), job[1]);
+    if (c.s.charge) return text;
+    crew.respect += c.r.int(22, 40);
+    if (crew.respect >= 100 && crew.rank < CREW.length - 1) {
+      crew.respect = 0;
+      crew.rank++;
+      c.stat('happy', 8);
+      c.log(`The family made you ${crew.rank === CREW.length - 1 ? 'the boss' : `a ${CREW[crew.rank][0].toLowerCase()}`.replace('a underboss', 'underboss')}.`, 'big');
+      return `${text} And you have been promoted: ${CREW[crew.rank][0].toLowerCase()}.`;
+    }
+    return text;
+  } },
+  { id: 'crew-leave', group: 'The family', label: 'Leave the family', hint: 'Not everyone manages it', when: (s) => !!s.crew, run: (c) => {
+    c.s.crew = null;
+    c.log('You left the family.');
+    if (c.r.chance(0.3)) { c.stat('health', -25); return 'They let you go, down two flights of stairs.'; }
+    return 'You were allowed to walk away. They kept your coat.';
+  } },
   { id: 'heist', group: 'Crime', label: 'Rob a bank', hint: 'Up to 14 years', ages: [18, 90], run: (c) => crime(c, 'bank robbery', 0.72, c.r.int(60, 400) * 1000, c.r.int(7, 14), 'It took four minutes and all of your nerve.') },
 
   { id: 'behave', group: 'Inside', label: 'Behave impeccably', hint: 'May shorten your sentence', prison: 'only', run: (c) => { if (c.s.prison > 1 && c.r.chance(0.45)) { c.s.prison--; return 'The parole board took a year off your sentence.'; } return 'A guard noticed, and pretended not to.'; } },
@@ -168,6 +216,7 @@ export const PERSON_ACTIONS: PersonAction[] = [
   { id: 'baby', label: 'Try for a baby', minAge: 18, kinds: ['partner'], when: canConceive, run: (c) => { if (c.r.chance(0.55)) { const k = haveChild(c, c.p); c.bond(6); return `It's a ${k.sex === 'f' ? 'girl' : 'boy'}. ${k.first} has your eyes and ${c.p.first}'s volume.`; } c.stat('happy', -3); return 'No luck this year.'; } },
   { id: 'split', label: 'Break up', minAge: 18, kinds: ['partner'], when: courting(['dating', 'engaged']), run: (c) => endRelationship(c, c.p) },
   { id: 'divorce', label: 'File for divorce', minAge: 18, kinds: ['partner'], when: courting(['married']), run: (c) => endRelationship(c, c.p) },
+  { id: 'murder', label: 'Plot their murder', minAge: 18, kinds: human, when: (_s, p) => p.age >= 18, run: (c) => (c.s.pending.unshift({ id: 'murder', person: c.p.id }), '') },
 ];
 
 export function personActions(s: Life, p: Person): PersonAction[] {

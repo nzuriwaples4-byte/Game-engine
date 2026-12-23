@@ -1,11 +1,13 @@
 // Things that happen to you. MOMENTS just go in the journal; EVENTS stop time and ask.
 // events.ts and sim.ts import each other, but only use one another inside functions.
 import type { Ctx } from './sim';
-import { article, endRelationship, haveChild, inSchool, living, money, makePerson, parentsOf, pick3, relation, sendToPrison, canConceive } from './sim';
+import { arrest, article, clamp, money, murder, endRelationship, haveChild, inSchool, living, makePerson, parentsOf, pick3, relation, sendToPrison, canConceive } from './sim';
 import type { Life, Person } from './types';
 
 interface Base {
   id: string;
+  /** Happens in prison, and only there. */
+  prison?: boolean;
   ages: [number, number];
   once?: boolean;
   /** People this could be about; one is picked and becomes `c.p`. None means it cannot happen. */
@@ -204,11 +206,78 @@ export const EVENTS: GameEvent[] = [
     { label: 'Something tasteful', run: (c) => (c.stat('looks', 5), c.cash(-300), 'A small swallow, just above the wrist.') },
     { label: 'A quote in another language', run: (c) => (c.stat('looks', -4), c.stat('happy', 3), c.cash(-250), 'A waiter has since told you it says "chicken, not spicy".') },
     { label: 'Walk out', run: () => 'You bought a hat instead.' } ] },
+  // ---- basketball
+  { id: 'scout', title: 'A man with a clipboard', ages: [14, 17], once: true, when: (c) => c.s.hoops.team === 'school' && c.s.skills.basketball > 40, text: () => 'A college scout is in the stands. The game is tied, and you have the ball.', choices: [
+    { label: 'Take the shot', run: (c) => (c.r.chance(c.s.skills.basketball / 110) ? (c.skill('basketball', 10), c.stat('happy', 10), 'Nothing but net. The clipboard closed, and he smiled.') : (c.stat('happy', -5), 'Off the rim. He wrote something down anyway.')) },
+    { label: 'Pass to the open player', run: (c) => (c.skill('basketball', 6), c.stat('smarts', 1), 'They scored. The scout underlined "unselfish", twice.') } ] },
+  { id: 'shoes', title: 'Your name on a shoe', ages: [18, 40], once: true, when: (c) => c.s.job?.career === 'basketball' && c.s.job.rank >= 1, text: () => 'A shoe company wants to name a trainer after you. It is lime green.', choices: [
+    { label: 'Sign the deal', run: (c) => { const n = 150000 * (c.s.job!.rank + 1); c.cash(n); c.s.fame = clamp(c.s.fame + 8); return `You were paid ${money(n)}. You can hear the shoes from space.`; } },
+    { label: 'Hold out for a better colour', run: (c) => (c.stat('happy', 3), 'They went with a golfer. You kept your dignity.') } ] },
+  { id: 'fix', title: 'Miss a few', ages: [18, 40], when: (c) => c.s.job?.career === 'basketball', text: () => 'A man in a parked car offers you $200,000 to play badly on Friday.', choices: [
+    { label: 'Report it to the league', run: (c) => (c.perf(8), c.stat('happy', 4), 'They made an arrest, and you made eleven free throws.') },
+    { label: 'Take the money', run: (c) => { c.s.crimes++; c.cash(200000); c.perf(-15); return c.r.chance(0.4) ? `You missed too beautifully. ${arrest(c, 'match fixing', 3)}` : 'You missed nine in a row. Your own mother texted to ask if you were ill.'; } } ] },
+  // ---- crime
+  { id: 'murder', title: 'A dark thought', ages: [18, 130], manual: true, silent: true, text: (c) => `You are really thinking about it. ${c.p.first} suspects nothing. How would it happen?`, choices: [
+    { label: 'A push at the scenic viewpoint', run: (c) => murder(c, 0.6 + c.s.stats.health / 500, 34, `It was a lovely view. You drive home alone, with the radio off.`) },
+    { label: 'Something in the pudding', run: (c) => murder(c, 0.5 + c.s.stats.smarts / 300, 28, `${c.p.first} asked for seconds. You did the washing-up very, very thoroughly.`) },
+    { label: 'Hire a professional, $25,000', when: (c) => c.s.money >= 25000, run: (c) => { c.cash(-25000); if (c.r.chance(0.15)) { c.s.crimes++; return `The professional was a police officer. ${arrest(c, 'conspiracy to murder', 14)}`; } return murder(c, 0.9, 16, 'You were at a dinner with forty witnesses when the phone rang.'); } },
+    { label: 'Think better of it', run: (c) => (c.stat('happy', 2), `You go for a walk instead. ${c.p.first} texts you a picture of a duck.`) } ] },
+  { id: 'detective', title: 'A few more questions', ages: [18, 130], manual: true, text: () => 'Detective Marlow is at your door, in a wet raincoat, with just one more question.', choices: [
+    { label: 'Talk your way out', run: (c) => { if (c.r.chance(0.3 + c.s.stats.smarts / 200)) { c.s.heat = clamp(c.s.heat - 25); return 'Your story held. Marlow thanked you for the tea, and looked at the pudding bowl for a long time.'; } return `You mentioned a detail nobody had told you. ${arrest(c, 'murder', c.r.int(22, 35))}`; } },
+    { label: 'Call a lawyer, $8,000', when: (c) => c.s.money >= 8000, run: (c) => { c.cash(-8000); if (c.r.chance(0.8)) { c.s.heat = clamp(c.s.heat - 12); return 'Your lawyer said "no comment" forty-one times, beautifully.'; } return `They had a warrant. ${arrest(c, 'murder', c.r.int(22, 35))}`; } },
+    { label: 'Blame the neighbour', run: (c) => { c.stat('happy', -8); if (c.r.chance(0.5)) { c.s.heat = clamp(c.s.heat - 40); return 'They have taken him in for questioning. He used to water your plants.'; } return `The neighbour has a doorbell camera. ${arrest(c, 'murder', c.r.int(24, 38))}`; } },
+    { label: 'Confess', run: (c) => (c.stat('happy', 6), `You say it out loud, and it is quiet for a moment. ${arrest(c, 'murder', 18)}`) } ] },
+  { id: 'trial', title: 'All rise', ages: [18, 130], manual: true, silent: true, text: (c) => `You are on trial for ${c.s.charge!.name}, and face up to ${c.s.charge!.years} years.`, choices: [
+    { label: 'Use the public defender', run: (c) => verdict(c, 0.72) },
+    { label: 'Hire the best lawyer in town, $30,000', when: (c) => c.s.money >= 30000, run: (c) => (c.cash(-30000), verdict(c, 0.4)) },
+    { label: 'Defend yourself', run: (c) => verdict(c, 0.95 - c.s.stats.smarts / 260) },
+    { label: 'Bribe a juror, $15,000', when: (c) => c.s.money >= 15000, run: (c) => { c.cash(-15000); if (c.r.chance(0.35)) { c.s.charge!.years += 4; return `The juror told the judge. ${verdict(c, 1)}`; } return verdict(c, 0.1); } },
+    { label: 'Plead guilty', run: (c) => { c.s.charge!.years = Math.max(1, Math.round(c.s.charge!.years * 0.6)); return verdict(c, 1); } } ] },
+  { id: 'rat', title: 'A deal', ages: [18, 90], when: (c) => !!c.s.crew, text: () => 'Two agents buy you a coffee. They would like you to wear a very small microphone.', choices: [
+    { label: 'Say nothing, finish the coffee', run: (c) => ((c.s.crew!.respect += 20), 'Word got back that you kept quiet. The coffee was excellent.') },
+    { label: 'Wear the wire', run: (c) => { if (c.r.chance(0.7)) { c.s.crew = null; c.s.crimes = 0; c.cash(20000); c.log('You testified against the family, and were given a new start.', 'big'); return 'Eleven convictions, one new postcode, and a clean record.'; } c.s.crew = null; c.stat('health', -35); return 'They found the microphone. You left the family through a window.'; } } ] },
+  { id: 'rival-family', title: 'The other family', ages: [18, 90], when: (c) => !!c.s.crew, text: () => 'A rival family has opened a bakery on your street. It does not sell bread.', choices: [
+    { label: 'Sit down and talk', run: (c) => (c.r.chance(0.35 + c.s.stats.smarts / 200) ? ((c.s.crew!.respect += 30), 'You split the street down the middle, and everyone kissed everyone.') : (c.stat('health', -12), 'The talks broke down, along with a table.')) },
+    { label: 'Start a war', run: (c) => (c.r.chance(0.5) ? ((c.s.crew!.respect += 60), c.cash(30000), c.stat('health', -8), 'It was over in a week. The bakery now sells bread.') : (c.stat('health', -30), 'You lost good people, and a kidney.')) },
+    { label: 'Pay them off, $10,000', when: (c) => c.s.money >= 10000, run: (c) => (c.cash(-10000), 'They took the money, and sent a cake. Nobody ate it.') } ] },
+  // ---- prison
+  { id: 'yard', title: 'The yard', ages: [18, 100], prison: true, text: () => 'A man called Tiny, who is not, has decided that your bench is his bench.', choices: [
+    { label: 'Give him the bench', run: (c) => (c.stat('happy', -5), 'You have a new spot, by the bins.') },
+    { label: 'Fight him', run: (c) => (c.r.chance(c.s.stats.health / 160) ? (c.stat('happy', 9), 'You won. Tiny now saves you the bench.') : (c.stat('health', -16), 'You were unconscious for the interesting part.')) },
+    { label: 'Challenge him to one-on-one', run: (c) => (c.skill('basketball', 4), c.r.chance(0.3 + c.s.skills.basketball / 150) ? (c.stat('happy', 12), 'First to eleven. You won by one, and he wept, and you are friends.') : (c.stat('happy', 2), 'He dunked on you. It was an honour, honestly.')) } ] },
+  { id: 'cellmate', title: 'Your cellmate', ages: [18, 100], prison: true, text: () => 'Your new cellmate forges paintings, snores, and has a plan involving a spoon.', choices: [
+    { label: 'Hear the plan', run: (c) => { if (c.r.chance(0.12)) { c.s.prison = 0; c.s.crimes++; c.stat('happy', 25); c.log('You escaped from prison with a spoon.', 'big'); return 'It should not have worked. You are standing in a field, holding a spoon.'; } return 'It was a very bad plan. You stayed for the drawings.'; } },
+    { label: 'Learn to paint', run: (c) => (c.stat('smarts', 4), c.stat('happy', 6), 'Your first forgery is of his forgery. He is so proud.') },
+    { label: 'Report the spoon', run: (c) => { if (c.s.prison > 1) c.s.prison--; c.stat('happy', -4); return 'You got time off, and nobody will sit with you at lunch.'; } } ] },
+  { id: 'letter-inside', title: 'Post', ages: [18, 110], prison: true, who: (s) => living(s).filter((p) => p.kind !== 'pet'), text: (c) => `A letter arrives from ${c.p.first}. You hold it for a while before opening it.`, choices: [
+    { label: 'Write back', run: (c) => (c.bond(14), c.stat('happy', 9), `Eight pages, both sides. ${c.p.first} wrote back within the week.`) },
+    { label: 'Leave it unopened', run: (c) => (c.bond(-12), c.stat('happy', -6), 'It stays under your pillow.') } ] },
   { id: 'speech', title: 'A few words', ages: [22, 85], who: (s) => [...friends(s), ...siblings(s)].filter((p) => p.age >= 21 && p.bond > 40), text: (c) => `${c.p.first} is getting married and wants you to make the speech.`, choices: [
     { label: 'Speak from the heart', run: (c) => (c.bond(16), c.stat('happy', 6), 'Half the room wept. The other half was the band.') },
     { label: 'Tell the camel story', run: (c) => (c.r.chance(0.5) ? (c.bond(10), c.stat('happy', 9), 'The room was on the floor. Even the vicar.') : (c.bond(-18), 'You had been asked, specifically, not to tell the camel story.')) },
     { label: 'Decline', run: (c) => (c.bond(-9), 'A cousin did it. It had slides.') } ] },
 ];
+
+/** Ends a trial. `odds` is the chance of being found guilty. */
+function verdict(c: Ctx, odds: number): string {
+  const { s, r } = c;
+  const { name, years } = s.charge!;
+  s.charge = null;
+  if (r.chance(odds)) {
+    if (name === 'murder') {
+      s.flags.murderer = 1;
+      s.flags.unsolved = 0;
+      s.heat = 0;
+    }
+    sendToPrison(c, years, name);
+    return `Guilty. The judge gives you ${years} ${years === 1 ? 'year' : 'years'}, and does not look up.`;
+  }
+  s.heat = clamp(s.heat - 40);
+  if (name === 'murder') s.flags.unsolved = 0;
+  c.stat('happy', 16);
+  c.log(`You were found not guilty of ${name}.`, 'big');
+  return 'Not guilty. Someone in the gallery gasps, and it might have been you.';
+}
 
 export function addFriend(c: Ctx): Person {
   const { s, r } = c;

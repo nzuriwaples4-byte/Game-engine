@@ -1,7 +1,7 @@
 export type Sex = 'f' | 'm';
 export type Gender = Sex | 'x';
 export type StatName = 'happy' | 'health' | 'smarts' | 'looks';
-export type SkillName = 'music' | 'sport' | 'acting' | 'writing';
+export type SkillName = 'music' | 'sport' | 'basketball' | 'acting' | 'writing';
 export type Tone = 'good' | 'bad' | 'big';
 export type Kind = 'mother' | 'father' | 'sibling' | 'friend' | 'partner' | 'ex' | 'child' | 'pet';
 
@@ -75,6 +75,16 @@ export interface Pending {
   stranger?: Person;
 }
 
+export interface Hoops {
+  team: 'school' | 'college' | null;
+  seasons: number;
+  /** Career points as a professional. */
+  points: number;
+  rings: number;
+  /** Shots made out of five in this year's big game, or -1 if it was not played. */
+  form: number;
+}
+
 export interface LogLine {
   text: string;
   tone?: Tone;
@@ -118,6 +128,12 @@ export interface Life {
   illnesses: Illness[];
   prison: number;
   crimes: number;
+  /** 0..100: how closely the police are looking at you. Only murder raises it. */
+  heat: number;
+  /** What you are on trial for. */
+  charge: { name: string; years: number } | null;
+  crew: { rank: number; respect: number } | null;
+  hoops: Hoops;
   /** Counters: once-only events seen, grandchildren, countries lived in... */
   flags: Record<string, number>;
   /** Actions already taken this year. */

@@ -5,11 +5,11 @@
  */
 import { AudioManager, Random } from '../../src/index';
 import { available, blocked, perform, performWith, personActions, personBlocked, ACTIONS, PERSON_ACTIONS } from './actions';
-import { avatar, petAvatar, scene, sky } from './art';
-import { CAREERS, COUNTRIES, COURSES, GRAD_COURSES, RIBBONS, careerOf, illnessOf } from './content';
+import { avatar, court, petAvatar, scene, sky } from './art';
+import { CREW, CAREERS, COUNTRIES, COURSES, GRAD_COURSES, RIBBONS, careerOf, illnessOf } from './content';
 import {
-  Ctx, STAT_LABEL, ageUp, apply, budget, buy, canBuy, choose, continueAs, currentEvent, enrol, funding, inSchool, jobTitle, leaveJob, living,
-  money, netWorth, newLife, personById, relation, rollBirth, sell, whyNot, type Funding,
+  Ctx, STAT_LABEL, ageUp, apply, bigGame, budget, buy, canBuy, choose, continueAs, currentEvent, enrol, funding, inSchool, jobTitle, leaveJob, living,
+  money, netWorth, newLife, personById, relation, rollBirth, sell, upgrade, whyNot, type Funding,
 } from './sim';
 import type { Gender, Life, Person, StatName } from './types';
 
@@ -63,7 +63,7 @@ function load(data: unknown): void {
     }
   }
   if (saved?.album) album = saved.album;
-  if (saved?.life?.version === 1) life = saved.life;
+  if (saved?.life?.version === 1) life = upgrade(saved.life);
   audio.muted = album.muted;
   render();
 }
@@ -111,7 +111,8 @@ function occupation(s: Life): string {
   if (s.study) parts.push(`Studying ${s.study.course.toLowerCase()}`);
   else if (inSchool(s)) parts.push(s.age < 11 ? 'Primary school' : 'Secondary school');
   if (s.job) parts.push(jobTitle(s));
-  return parts.join(', ') || (s.age < 5 ? 'At home' : s.pension ? 'Retired' : s.age < 18 ? 'Out of school' : 'Out of work');
+  if (s.crew) parts.push(`${CREW[s.crew.rank][0].toLowerCase()} in the family`);
+  return cap(parts.join(', ') || ' ').trim() || (s.age < 5 ? 'At home' : s.pension ? 'Retired' : s.age < 18 ? 'Out of school' : 'Out of work');
 }
 
 const ICONS = {
@@ -214,9 +215,14 @@ const SHEETS: Record<string, (s: Life, arg: string) => [string, string]> = {
   },
   todo(s) {
     const list = available(s);
-    const groups = [...new Set(list.map((a) => a.group))];
+    const first = ['Inside', 'Basketball'];
+    const groups = [...new Set(list.map((a) => a.group))].sort((a, b) => first.indexOf(b) - first.indexOf(a));
     const ill = s.illnesses.length ? `<p class="t-bad">You have ${s.illnesses.map((i) => illnessOf(i.id).name).join(' and ')}.</p>` : '';
-    return ['Do something', ill + (groups.map((g) => `<h3>${g}</h3>${list.filter((a) => a.group === g).map((a) => {
+    const police = s.heat >= 1 && s.flags.unsolved ? `<p class="t-bad">Police interest in you: ${Math.round(s.heat)} of 100.</p>` : '';
+    const crew = s.crew ? `<p>${CREW[s.crew.rank][0]} in the family${s.crew.rank < CREW.length - 1 ? `, ${Math.min(100, s.crew.respect)} of 100 respect towards ${CREW[s.crew.rank + 1][0].toLowerCase()}` : ''}.</p>` : '';
+    const h = s.hoops;
+    const hoops = h.seasons ? `<p>${h.points.toLocaleString('en-US')} career points in ${h.seasons} ${h.seasons === 1 ? 'season' : 'seasons'}, ${h.rings} ${h.rings === 1 ? 'championship' : 'championships'}.</p>` : '';
+    return ['Do something', ill + police + crew + hoops + (groups.map((g) => `<h3>${g}</h3>${list.filter((a) => a.group === g).map((a) => {
       const why = blocked(s, a);
       return row(`do:${a.id}`, a.label, why ?? a.hint, a.cost ? money(a.cost) : '', !!why);
     }).join('')}`).join('') || '<p>You are very small. For now, your options are sleeping, eating and shouting.</p>')];
@@ -229,6 +235,73 @@ const SHEETS: Record<string, (s: Life, arg: string) => [string, string]> = {
   },
   restart: () => ['Abandon this life?', '<p>It will not be added to the album, and it cannot be brought back.</p><button class="choice main" data-do="abandon">Abandon it and be born again</button><button class="choice" data-do="close">Keep living</button>'],
 };
+
+// ---- the big game ----------------------------------------------------------
+
+/** Five shots: stop the marker inside the green. Skill widens the green; each shot is faster. */
+let game: { shots: boolean[]; zone: number; width: number; at: number; flying: boolean } | null = null;
+
+function nextShot(): void {
+  game!.width = 11 + life!.skills.basketball * 0.2;
+  game!.zone = rng.range(30, 94 - game!.width);
+  game!.flying = false;
+}
+
+function startGame(): void {
+  life!.did['big-game'] = 1;
+  save();
+  game = { shots: [], zone: 0, width: 0, at: 0, flying: false };
+  nextShot();
+  renderDialog();
+  const mine = game;
+  let last = performance.now();
+  let phase = 0;
+  const step = (now: number) => {
+    if (game !== mine) return;
+    if (!mine.flying) phase += Math.min(0.05, (now - last) / 1000) * (0.62 + mine.shots.length * 0.13);
+    last = now;
+    mine.at = 100 * (1 - Math.abs(1 - ((phase * 2) % 2)));
+    const marker = document.getElementById('marker');
+    if (marker) marker.style.left = `${mine.at}%`;
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function shoot(): void {
+  const g = game;
+  if (!g || g.flying || g.shots.length >= 5) return;
+  g.flying = true;
+  const off = g.at < g.zone ? g.at - g.zone : g.at > g.zone + g.width ? g.at - g.zone - g.width : 0;
+  const hit = off === 0;
+  audio.play('tick');
+  // Short shots drop before the rim, long ones sail over it.
+  const land = hit ? 317 : off < 0 ? 317 - Math.min(90, 26 - off) : 317 + Math.min(80, 26 + off);
+  const from = performance.now();
+  const fly = (now: number) => {
+    if (game !== g) return;
+    const t = Math.min(1.25, (now - from) / 620);
+    const u = Math.min(1, t);
+    const y = 160 - 68 * u - 4 * 82 * u * (1 - u) + (t > 1 ? (t - 1) * 260 : 0);
+    document.getElementById('ball')?.setAttribute('transform', `translate(${62 + (land - 62) * u} ${y}) rotate(${-300 * t})`);
+    if (t < 1.25) return void requestAnimationFrame(fly);
+    g.shots.push(hit);
+    audio.play(hit ? 'good' : 'bad');
+    if (g.shots.length < 5) nextShot();
+    renderDialog();
+  };
+  requestAnimationFrame(fly);
+}
+
+function gameView(g: NonNullable<typeof game>): string {
+  const made = g.shots.filter(Boolean).length;
+  const over = g.shots.length >= 5;
+  const s = life!;
+  const title = s.prison ? 'Inmates against guards' : s.job?.career === 'basketball' ? 'The championship' : s.hoops.team ? `The ${s.hoops.team} final` : 'Five shots at the park';
+  return `<div class="event"><h2>${title}</h2><div class="court">${court()}</div><div class="meter"><i style="left:${g.zone}%;width:${g.width}%"></i><b id="marker" style="left:${g.at}%"></b></div>
+<div class="tally" role="status">${Array.from({ length: 5 }, (_, i) => `<i class="${i < g.shots.length ? (g.shots[i] ? 'in' : 'out') : ''}"></i>`).join('')}<span>${g.shots.length ? `${g.shots[g.shots.length - 1] ? 'In' : 'Missed'}. ${made} of ${g.shots.length}` : 'Stop the marker in the green'}</span></div>
+<button class="choice main" data-do="${over ? 'final' : 'shoot'}">${over ? 'Hear the buzzer' : 'Shoot'}</button></div>`;
+}
 
 // ---- dialogs ---------------------------------------------------------------
 
@@ -255,6 +328,7 @@ function renderDialog(): void {
   let html = '';
   let locked = true;
   if (!s) html = birthForm();
+  else if (game) html = gameView(game);
   else if (outcome) html = `<div class="event"><p>${esc(outcome.text)}</p>${outcome.delta ? `<div class="delta">${outcome.delta}</div>` : ''}<button class="choice main" data-do="ok">Carry on</button></div>`;
   else if (s.pending.length) {
     const now = currentEvent(s, rng);
@@ -372,7 +446,13 @@ const COMMANDS: Record<string, (arg: string, arg2: string) => void> = {
   buy: (id) => act((c) => buy(c, Number(id), false)),
   mortgage: (id) => act((c) => buy(c, Number(id), true)),
   sell: (id) => act((c) => sell(c, Number(id))),
-  do: (id) => act((c) => perform(ACTIONS.find((a) => a.id === id)!, c)),
+  shoot,
+  final() {
+    const made = game!.shots.filter(Boolean).length;
+    game = null;
+    act((c) => bigGame(c, made));
+  },
+  do: (id) => id === 'big-game' ? startGame() : act((c) => perform(ACTIONS.find((a) => a.id === id)!, c)),
   with: (id, who) => act((c) => performWith(PERSON_ACTIONS.find((a) => a.id === id)!, c), personById(life!, Number(who))),
   heir: (id) => begin(continueAs(life!, Number(id), rng)),
   rebirth: () => begin(null),

@@ -3,7 +3,7 @@ import { Random } from '../src/math/Random';
 import { ACTIONS, available, blocked, perform, performWith, personActions, personBlocked } from '../examples/fourscore/actions';
 import { scene } from '../examples/fourscore/art';
 import { RIBBONS, careerOf } from '../examples/fourscore/content';
-import { Ctx, ageUp, apply, budget, buy, canBuy, choose, continueAs, currentEvent, enrol, funding, hasHome, living, mortality, newLife, ribbonFor, whyNot } from '../examples/fourscore/sim';
+import { Ctx, ageUp, apply, budget, buy, canBuy, choose, arrest, bigGame, continueAs, currentEvent, enrol, funding, hasHome, living, mortality, newLife, murder, ribbonFor, upgrade, whyNot } from '../examples/fourscore/sim';
 import type { Life } from '../examples/fourscore/types';
 
 function check(s: Life) {
@@ -38,12 +38,13 @@ function play(seed: number, busy: boolean): Life {
       const home = s.market.find((a) => a.kind === 'home' && canBuy(s, a).mortgage);
       if (home && !hasHome(s) && !s.prison) buy(new Ctx(s, r), home.id, true);
       for (let n = 0; n < 3 && !s.death; n++) {
-        const options = available(s).filter((a) => !blocked(s, a) && (a.group !== 'Crime' || r.chance(0.1)));
+        const options = available(s).filter((a) => !blocked(s, a) && ((a.group !== 'Crime' && a.group !== 'The family') || r.chance(0.1)));
         if (options.length) perform(r.pick(options), new Ctx(s, r));
         answer();
         const p = living(s).length && !s.death ? r.pick(living(s)) : null;
-        const with_ = p ? personActions(s, p).filter((a) => !personBlocked(s, p, a)) : [];
+        const with_ = p ? personActions(s, p).filter((a) => !personBlocked(s, p, a) && (a.id !== 'murder' || r.chance(0.1))) : [];
         if (p && with_.length) performWith(r.pick(with_), new Ctx(s, r, p));
+        answer();
       }
     }
     check(s);
@@ -133,6 +134,64 @@ describe('Fourscore', () => {
     expect(living(next, 'sibling').map((p) => p.id)).toEqual([901]);
     ageUp(next, r);
     expect(next.age).toBe(21);
+  });
+
+  it('raises police interest after a murder, and tries you for it', () => {
+    const r = new Random(4);
+    const s = newLife(r);
+    s.age = 40;
+    const victim = living(s, 'father')[0];
+    murder(new Ctx(s, r, victim), 1, 30, 'done');
+    expect(victim.alive).toBe(false);
+    expect(s.heat).toBeGreaterThan(20);
+    expect(ribbonFor(s)).toBe('Perfect crime');
+    arrest(new Ctx(s, r), 'murder', 20);
+    const plead = currentEvent(s, r)!.choices.findIndex((c) => c.label === 'Plead guilty');
+    choose(s, r, plead);
+    expect(s.prison).toBe(12);
+    expect(s.charge).toBeNull();
+    expect(ribbonFor(s)).toBe('Cold blood');
+  });
+
+  it('only lets adults plot, and only against adults', () => {
+    const s = newLife(new Random(6));
+    const mum = living(s, 'mother')[0];
+    const ids = () => personActions(s, mum).map((a) => a.id);
+    s.age = 17;
+    expect(ids()).not.toContain('murder');
+    s.age = 18;
+    expect(ids()).toContain('murder');
+    mum.age = 17;
+    expect(ids()).not.toContain('murder');
+  });
+
+  it('wins championships with good shooting, and offers skilled players a contract', () => {
+    const r = new Random(8);
+    const s = newLife(r);
+    s.age = 19;
+    s.skills.basketball = 90;
+    s.stats.health = 95;
+    ageUp(s, r);
+    expect(s.openings.some((o) => o.career === 'basketball')).toBe(true);
+    s.job = { career: 'basketball', rank: 3, salary: 1e6, perf: 60, years: 0, employer: 'Herons' };
+    for (let i = 0; i < 20; i++) bigGame(new Ctx(s, r), 5);
+    expect(s.hoops.rings).toBeGreaterThan(5);
+    const none = s.hoops.rings;
+    for (let i = 0; i < 20; i++) bigGame(new Ctx(s, r), 0);
+    expect(s.hoops.rings).toBe(none);
+  });
+
+  it('opens lives saved before basketball and the family existed', () => {
+    const r = new Random(12);
+    const old = JSON.parse(JSON.stringify(newLife(r)));
+    for (const k of ['heat', 'charge', 'crew', 'hoops']) delete old[k];
+    delete old.skills.basketball;
+    const s = upgrade(old);
+    for (let i = 0; i < 25; i++) {
+      ageUp(s, r);
+      while (s.pending.length) choose(s, r, 0);
+    }
+    check(s);
   });
 
   it('has unique action ids and draws every age', () => {

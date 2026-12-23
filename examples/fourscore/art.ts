@@ -1,6 +1,6 @@
 // Portraits and the landscape, drawn as SVG strings. One light: the sun, high on the left.
 import type { Life, Look } from './types';
-import { hasHome, inSchool, living, partnerOf } from './sim';
+import { hasHome, inSchool, isPro, living, partnerOf } from './sim';
 
 const SKIN = ['#f8d3ba', '#eebc98', '#d99f74', '#b87a50', '#8d5836', '#5f3a26'];
 const HAIR = ['#241a1c', '#45291f', '#6d3f25', '#a8562a', '#d9a54a', '#7d2f1c'];
@@ -100,6 +100,17 @@ export function petAvatar(species: 'dog' | 'cat', hue: number): string {
   return `<svg viewBox="22 34 156 156" aria-hidden="true">${ears}<ellipse cx="100" cy="106" rx="52" ry="50" fill="${fur}"/><ellipse cx="100" cy="126" rx="26" ry="20" fill="${mix(fur, '#ffffff', 0.55)}"/><circle cx="80" cy="98" r="6" fill="#20151c"/><circle cx="120" cy="98" r="6" fill="#20151c"/><path d="M91 114H109L100 123Z" fill="#20151c"/><path d="M100 123v6q-8 8 -15 2M100 129q8 8 15 2" stroke="#20151c" stroke-width="3" fill="none" stroke-linecap="round"/></svg>`;
 }
 
+/** The court for the big game. main.ts moves #ball. */
+export function court(): string {
+  const { top, low } = { top: '#1c3f5e', low: '#e8794f' };
+  return `<svg viewBox="0 0 400 230" aria-hidden="true"><defs><linearGradient id="dusk" x2="0" y2="1"><stop stop-color="${top}"/><stop offset="1" stop-color="${low}"/></linearGradient></defs><rect width="400" height="230" fill="url(#dusk)"/>
+<path d="M0 178V120H44V96H88V132H130V82H172V140H226V104H262V178Z" fill="#17344d" opacity=".75"/><path d="M0 178H400V230H0Z" fill="#b5532f"/><path d="M0 178H400V184H0Z" fill="#8f3d24"/><path d="M190 230Q236 188 400 192" fill="none" stroke="#ffe3c2" stroke-width="3"/>
+<path d="M366 200V64H374V200Z" fill="#12222f"/><path d="M340 78H368V84H340Z" fill="#12222f"/><path d="M336 36H343V100H336Z" fill="#f6f1e4"/>
+<path d="M300 92L306 122H328L334 92M308 92L324 122M326 92L310 122" fill="none" stroke="#fff" stroke-width="2"/>
+<g id="ball" transform="translate(62 160)"><circle r="14" fill="#ee7d2b"/><path d="M4 -13.400A14 14 0 0 1 4 13.400Q11 0 4 -13.400Z" fill="#c65c1a"/><path d="M-14 0H14M0 -14V14M-10 -10Q-3 0 -10 10M10 -10Q3 0 10 10" fill="none" stroke="#3a1d12" stroke-width="1.6"/></g>
+<path d="M298 92H336" stroke="#d63a20" stroke-width="5" stroke-linecap="round"/></svg>`;
+}
+
 // A life is one day: dawn at birth, noon around thirty, dusk at seventy-five, then stars.
 const SKY: [number, string, string][] = [
   [0, '#f2918a', '#ffdca3'], [10, '#7cc4d8', '#ffe6b0'], [28, '#2f9fd0', '#bfe9ea'], [48, '#3d93bd', '#fbe0a0'],
@@ -131,6 +142,7 @@ export function scene(s: Life): string {
   const house = (x: number, y: number, wall: string, roof: string) => `<g transform="translate(${x} ${y})"><path d="M0 0H62V-36H0Z" fill="${land(wall, 0.1)}"/><path d="M38 0H62V-36H38Z" fill="${land(mix(wall, '#5a2040', 0.3), 0.1)}"/><path d="M-7 -34L31 -66L69 -34Z" fill="${land(roof, 0.08)}"/><path d="M48 -66h9v20l-9 -8z" fill="${land(roof, 0.08)}"/><path d="M8 -26h12v12H8z" fill="${lit}"/><path d="M44 -26h11v12H44z" fill="${lit}"/><path d="M25 0V-20h11V0z" fill="${land('#4a2a2a', 0)}"/></g>`;
   const tree = (x: number, y: number, k: number) => `<g transform="translate(${x} ${y}) scale(${k})"><path d="M-3 0h6v-22h-6z" fill="${land('#5a3a30', 0.1)}"/><circle cy="-38" r="21" fill="${land('#2f6b4c', 0.08)}"/><circle cx="-6" cy="-43" r="13" fill="${land('#4f9460', 0.12)}"/></g>`;
 
+  const hoop = s.hoops.team || isPro(s) ? `<g transform="translate(338 250)"><path d="M-3 0V-84H3V0Z" fill="${land('#2a3a48', 0.05)}"/><path d="M-26 -112H26V-74H-26Z" fill="${land('#f6f1e4', 0.05)}"/><path d="M-9 -98H9V-82H-9Z" fill="none" stroke="#d63a20" stroke-width="2.4"/><path d="M-11 -79L-6 -60H6L11 -79M-5 -79L2 -60M5 -79L-2 -60" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M-13 -79H13" stroke="#d63a20" stroke-width="4" stroke-linecap="round"/></g>` : '';
   const place = inSchool(s) || s.study ? school : city;
   const homes = hasHome(s) ? house(46, 214, '#f4e3c8', '#d8492f') : s.age < 26 ? house(46, 214, '#e9d6b4', '#2f6f80') : '';
 
@@ -152,7 +164,7 @@ ${night > 0.2 ? `<g opacity="${night}"><circle cx="356" cy="56" r="21" fill="#f6
 ${place}
 <path d="M0 214Q110 184 230 210T480 200V300H0Z" fill="${land('#4f9a72', 0.18)}"/>
 ${homes}${tree(22, 232, 0.9)}${tree(136, 220, 0.6)}${tree(462, 230, 1)}
-<path d="M0 246Q150 218 280 240T480 232V300H0Z" fill="${land('#2f7358', 0.04)}"/>`}
+<path d="M0 246Q150 218 280 240T480 232V300H0Z" fill="${land('#2f7358', 0.04)}"/>${hoop}`}
 ${family}${put(240, size, portrait(s.look, s.age, s.stats.happy, !s.death))}
 </svg>`;
 }

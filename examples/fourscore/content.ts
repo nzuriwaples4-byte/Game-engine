@@ -88,10 +88,14 @@ export const CAREERS: Career[] = [
   { id: 'musician', ranks: ['Pub musician', 'Touring musician', 'Recording artist', 'Music legend'], pay: 17000, step: 3.6, education: 0, skill: ['music', 55], fame: 3, employers: ['Tinny Records', 'Self-employed'] },
   { id: 'actor', ranks: ['Background extra', 'Supporting actor', 'Lead actor', 'Film star'], pay: 16000, step: 3.8, education: 0, stat: ['looks', 55], skill: ['acting', 45], fame: 3, employers: ['Backlot Pictures', 'The Rep Theatre'] },
   { id: 'athlete', ranks: ['Reserve player', 'Squad player', 'First-team star', 'National captain'], pay: 36000, step: 3.2, education: 0, maxAge: 32, stat: ['health', 78], skill: ['sport', 60], fame: 3, employers: ['Rovers FC', 'City Athletic'] },
+  { id: 'basketball', ranks: ['Bench player', 'Rotation player', 'Starter', 'All-Star', 'Franchise legend'], pay: 95000, step: 2.6, education: 0, maxAge: 33, stat: ['health', 65], skill: ['basketball', 60], fame: 2.4, employers: ['Harbour City Herons', 'Midtown Meteors', 'Lakeside Lanterns', 'Desert Foxes'] },
   { id: 'author', ranks: ['Unpublished author', 'Published author', 'Bestselling author', 'Literary giant'], pay: 13000, step: 3.2, education: 0, stat: ['smarts', 60], skill: ['writing', 50], fame: 1.6, employers: ['Dog-Ear Press', 'Self-employed'] },
 ];
 
 export const careerOf = (id: string) => CAREERS.find((c) => c.id === id)!;
+
+/** Ranks in the family, and what each takes home in a year. */
+export const CREW: [string, number][] = [['Errand runner', 3000], ['Soldier', 14000], ['Captain', 60000], ['Underboss', 190000], ['Boss', 650000]];
 
 export interface IllnessDef {
   id: string;
@@ -132,6 +136,10 @@ export const RIBBONS: Record<string, string> = {
   'Long gone': 'Live to 100',
   'Family tree': 'Raise four or more children',
   'House of plenty': 'Leave behind ten million',
+  'Hall of fame': 'Win three basketball championships',
+  'The boss': 'Run the family',
+  'Cold blood': 'Be convicted of murder',
+  'Perfect crime': 'Commit murder and never be convicted',
   'Household name': 'Die famous',
   'Top of the ladder': 'Reach the highest rank of a full career',
   'Old lag': 'Spend your last days in prison',
