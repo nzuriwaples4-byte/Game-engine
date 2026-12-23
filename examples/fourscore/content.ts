@@ -1,31 +1,6 @@
 import type { SkillName, StatName } from './types';
 
-export interface Country {
-  name: string;
-  cities: string[];
-  f: string[];
-  m: string[];
-  surnames: string[];
-  /** Skin palette indexes, repeated to weight them. */
-  skins: number[];
-  freeHealth: boolean;
-  freeUniversity: boolean;
-}
-
-const w = (s: string) => s.split(' ');
-
-export const COUNTRIES: Country[] = [
-  { name: 'United States', cities: ['Chicago', 'Austin', 'Portland', 'Atlanta'], f: w('Ava Grace Naomi Harper Maya Ruth Stella Jasmine Claire June'), m: w('Ethan Marcus Caleb Owen Julian Theo Isaac Wesley Dean Hugo'), surnames: w('Carter Nguyen Brooks Ramirez Sullivan Hayes Coleman Kim Foster Whitaker'), skins: [0, 1, 2, 3, 4, 5], freeHealth: false, freeUniversity: false },
-  { name: 'United Kingdom', cities: ['Leeds', 'Bristol', 'Glasgow', 'Cardiff'], f: w('Imogen Freya Poppy Aisha Beatrice Niamh Edith Zara Martha Elsie'), m: w('Alfie Rohan Callum Rhys Arthur Kwame Angus Toby Stanley Idris'), surnames: w('Ashworth Patel Hughes MacLeod Barker Okafor Pemberton Shaw Whitby Doyle'), skins: [0, 0, 1, 2, 4], freeHealth: true, freeUniversity: false },
-  { name: 'Nigeria', cities: ['Lagos', 'Abuja', 'Ibadan', 'Enugu'], f: w('Amara Ngozi Folake Zainab Chioma Temi Halima Ifeoma Bisi Adaeze'), m: w('Chidi Tunde Emeka Musa Kunle Obinna Segun Ibrahim Femi Dayo'), surnames: w('Adeyemi Okonkwo Balogun Eze Abubakar Nwosu Afolabi Danjuma Obi Lawal'), skins: [4, 5, 5], freeHealth: false, freeUniversity: false },
-  { name: 'India', cities: ['Pune', 'Kolkata', 'Bengaluru', 'Jaipur'], f: w('Ananya Priya Meera Kavya Diya Lakshmi Isha Nandini Rukmini Tara'), m: w('Arjun Vikram Rohan Dev Kabir Sanjay Aditya Nikhil Ravi Farhan'), surnames: w('Sharma Iyer Banerjee Reddy Khan Mehta Nair Kulkarni Singh Das'), skins: [2, 3, 3, 4], freeHealth: true, freeUniversity: false },
-  { name: 'Brazil', cities: ['Recife', 'São Paulo', 'Salvador', 'Curitiba'], f: w('Beatriz Larissa Camila Helena Luana Marina Yara Rafaela Clara Bruna'), m: w('Thiago Rafael Caio Mateus Davi Bruno Luiz Heitor Otávio Renato'), surnames: w('Silva Moreira Cardoso Barros Ribeiro Teixeira Nogueira Campos Rocha Pinto'), skins: [1, 2, 3, 4], freeHealth: true, freeUniversity: true },
-  { name: 'Japan', cities: ['Osaka', 'Sapporo', 'Kyoto', 'Fukuoka'], f: w('Yui Hana Sakura Aoi Mio Rin Haruka Emi Nanami Chiyo'), m: w('Haruto Ren Sota Kenji Daiki Yuto Takumi Hiroshi Kaito Akira'), surnames: w('Tanaka Sato Yamamoto Kobayashi Ito Nakamura Mori Fujita Ogawa Hayashi'), skins: [0, 1, 1], freeHealth: true, freeUniversity: false },
-  { name: 'Mexico', cities: ['Oaxaca', 'Monterrey', 'Puebla', 'Mérida'], f: w('Valentina Ximena Lucía Renata Itzel Paola Carmen Abril Elena Frida'), m: w('Mateo Diego Emiliano Joaquín Andrés Santiago Rubén Tomás Iker Pablo'), surnames: w('Hernández Flores Vargas Castillo Rojas Medina Aguilar Ortega Luna Salazar'), skins: [1, 2, 3], freeHealth: true, freeUniversity: true },
-  { name: 'Germany', cities: ['Leipzig', 'Hamburg', 'Bremen', 'Cologne'], f: w('Lena Greta Marlene Elif Frieda Johanna Mila Klara Leyla Romy'), m: w('Jonas Emil Anton Can Moritz Felix Karl Matthis Lukas Oskar'), surnames: w('Becker Yilmaz Vogel Hartmann Krause Lindner Brandt Keller Winter Schuster'), skins: [0, 0, 1, 2], freeHealth: true, freeUniversity: true },
-];
-
-export const countryOf = (name: string) => COUNTRIES.find((c) => c.name === name) ?? COUNTRIES[0];
+export { COUNTRIES, countryOf, type Country } from './countries';
 
 export const COURSES = ['Biology', 'Computer science', 'Engineering', 'Business', 'Law and politics', 'Literature', 'Psychology', 'Fine art'];
 
@@ -71,6 +46,9 @@ export const CAREERS: Career[] = [
   { id: 'office', ranks: ['Office junior', 'Administrator', 'Office manager', 'Operations director'], pay: 30000, step: 1.5, education: 1, employers: ['Middling & Sons', 'Paperweight Ltd', 'Synergy Partners'] },
   { id: 'police', ranks: ['Police cadet', 'Officer', 'Detective', 'Captain'], pay: 38000, step: 1.35, education: 1, stat: ['health', 60], employers: ['City Police'] },
   { id: 'fire', ranks: ['Firefighter', 'Lieutenant', 'Fire chief'], pay: 41000, step: 1.42, education: 1, stat: ['health', 70], employers: ['Station 9', 'Harbour Fire Brigade'] },
+  { id: 'army', ranks: ['Recruit', 'Sergeant', 'Captain of infantry', 'Colonel', 'General'], pay: 30000, step: 1.45, education: 1, maxAge: 40, stat: ['health', 65], employers: ['The Army', 'The Navy', 'The Air Force'] },
+  { id: 'pilot', ranks: ['First officer', 'Captain', 'Chief pilot'], pay: 72000, step: 1.5, education: 2, courses: ['Engineering'], stat: ['health', 60], employers: ['Tailwind Air', 'Budget Wings'] },
+  { id: 'streamer', ranks: ['Part-time streamer', 'Popular streamer', 'Internet celebrity'], pay: 6000, step: 6, education: 0, minAge: 16, partTime: true, fame: 2, stat: ['looks', 40], employers: ['Self-employed'] },
   { id: 'electric', ranks: ['Apprentice electrician', 'Electrician', 'Master electrician'], pay: 31000, step: 1.6, education: 1, stat: ['smarts', 40], employers: ['Bright Ideas Electrical', 'Watt Now'] },
   { id: 'estate', ranks: ['Estate agent', 'Senior agent', 'Branch partner'], pay: 34000, step: 1.75, education: 1, stat: ['looks', 50], employers: ['Cosy & Compact', 'Prime Doors'] },
   { id: 'nurse', ranks: ['Nurse', 'Senior nurse', 'Ward manager'], pay: 47000, step: 1.32, education: 2, courses: ['Biology', 'Psychology'], employers: ['St. Brigid Hospital', 'Riverside Clinic'] },
@@ -136,6 +114,8 @@ export const RIBBONS: Record<string, string> = {
   'Long gone': 'Live to 100',
   'Family tree': 'Raise four or more children',
   'House of plenty': 'Leave behind ten million',
+  'Crowned head': 'Die a king or queen',
+  'Heartbreaker': 'Break up with five partners',
   'Hall of fame': 'Win three basketball championships',
   'The boss': 'Run the family',
   'Cold blood': 'Be convicted of murder',

@@ -29,6 +29,11 @@ export interface Person {
   /** Yearly income. */
   income: number;
   tie?: 'dating' | 'engaged' | 'married';
+  /** Shares your home without being married. */
+  livein?: boolean;
+  prenup?: boolean;
+  /** An ex who was once a partner, rather than a lapsed friend. */
+  romance?: boolean;
   species?: 'dog' | 'cat';
 }
 

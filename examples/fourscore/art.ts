@@ -2,9 +2,9 @@
 import type { Life, Look } from './types';
 import { hasHome, inSchool, isPro, living, partnerOf } from './sim';
 
-const SKIN = ['#f8d3ba', '#eebc98', '#d99f74', '#b87a50', '#8d5836', '#5f3a26'];
-const HAIR = ['#241a1c', '#45291f', '#6d3f25', '#a8562a', '#d9a54a', '#7d2f1c'];
-const SHIRT = ['#e5482d', '#1f7a8c', '#f2b632', '#3f5fa8', '#d9628a', '#4d8a55'];
+export const SKIN = ['#f8d3ba', '#eebc98', '#d99f74', '#b87a50', '#8d5836', '#5f3a26'];
+export const HAIR = ['#241a1c', '#45291f', '#6d3f25', '#a8562a', '#d9a54a', '#7d2f1c'];
+export const SHIRT = ['#e5482d', '#1f7a8c', '#f2b632', '#3f5fa8', '#d9628a', '#4d8a55'];
 
 type RGB = [number, number, number];
 const rgb = (h: string): RGB => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB;

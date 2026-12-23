@@ -25,7 +25,7 @@ function play(seed: number, busy: boolean): Life {
       const now = currentEvent(s, r)!;
       expect(now.text).not.toMatch(/undefined|NaN/);
       expect(now.choices.length).toBeGreaterThan(0);
-      expect(choose(s, r, r.int(0, now.choices.length - 1))).toBeTruthy();
+      expect(typeof choose(s, r, r.int(0, now.choices.length - 1))).toBe('string');
     }
   };
   for (let i = 0; i < 140 && !s.death; i++) {

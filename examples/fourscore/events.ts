@@ -1,7 +1,7 @@
 // Things that happen to you. MOMENTS just go in the journal; EVENTS stop time and ask.
 // events.ts and sim.ts import each other, but only use one another inside functions.
 import type { Ctx } from './sim';
-import { arrest, article, clamp, money, murder, endRelationship, haveChild, inSchool, living, makePerson, parentsOf, pick3, relation, sendToPrison, canConceive } from './sim';
+import { arrest, meetSomeone, article, clamp, money, murder, endRelationship, haveChild, inSchool, living, makePerson, parentsOf, pick3, relation, sendToPrison, canConceive } from './sim';
 import type { Life, Person } from './types';
 
 interface Base {
@@ -129,6 +129,23 @@ export const EVENTS: GameEvent[] = [
   { id: 'date', title: 'Someone new', ages: [18, 120], manual: true, silent: true, text: (c) => `You meet ${c.p.first} ${c.p.surname}, ${c.p.age}. ${c.p.income > 60000 ? 'Good job' : c.p.income > 0 ? 'Gets by' : 'Between jobs'}, ${c.p.smarts > 65 ? 'sharp' : c.p.smarts > 40 ? 'easy to talk to' : 'thinks the moon is a planet'}, and ${c.p.looks > 65 ? 'very hard not to look at' : c.p.looks > 40 ? 'has a kind face' : 'dresses like a geography teacher'}.`, choices: [
     { label: 'Ask them out', run: (c) => { if (c.r.chance(Math.min(0.92, 0.45 + (c.s.stats.looks - c.p.looks) / 160 + c.s.stats.happy / 400 + c.s.fame / 300))) { c.s.people.push(c.p); c.stat('happy', 10); c.log(`You started seeing ${c.p.first} ${c.p.surname}.`, 'good'); return `${c.p.first} said yes. The first date lasted seven hours.`; } c.stat('happy', -5); return `${c.p.first} said you seem lovely, in the voice people use for soup.`; } },
     { label: 'Leave it there', run: (c) => `You wish ${pick3(c.p.sex).them} a pleasant evening and go home to your own sofa.` } ] },
+  { id: 'app', title: 'Who are you looking for?', ages: [18, 120], manual: true, silent: true, text: () => 'Your profile says you like walks, food and laughing. So does everyone\'s.', choices: [
+    { label: 'Women', run: (c) => swipe(c, 'f') }, { label: 'Men', run: (c) => swipe(c, 'm') }, { label: 'Everyone', run: (c) => swipe(c, 'any') } ] },
+  { id: 'swipe', title: 'Nearby', ages: [18, 120], manual: true, silent: true, text: (c) => `${c.p.first}, ${c.p.age}. "${BIOS[c.p.id % BIOS.length]}"`, choices: [
+    { label: 'Like', run: (c) => { if (c.r.chance(0.4 + (c.s.stats.looks - c.p.looks) / 170 + c.s.fame / 250)) { c.s.people.push(c.p); c.stat('happy', 9); c.log(`You matched with ${c.p.first} ${c.p.surname}, and started dating.`, 'good'); return `It's a match. You and ${c.p.first} talk until your phones die.`; } return `No match. ${c.p.first} will never know what you typed and deleted.`; } },
+    { label: 'Next', when: (c) => (c.s.did.swipes ?? 0) < 6, run: (c) => swipe(c, 'same') },
+    { label: 'Close the app', run: () => 'You put the phone face down, and pick it up again.' } ] },
+  { id: 'in-laws', title: 'Meet the parents', ages: [18, 60], who: (s) => partner(s).filter((p) => p.tie === 'dating'), text: (c) => `${c.p.first}'s parents have invited you to dinner. There will be questions.`, choices: [
+    { label: 'Charm them', run: (c) => (c.r.chance(0.35 + c.s.stats.looks / 200) ? (c.bond(14), 'They have shown you the baby photos. You are in.') : (c.bond(-7), 'You called the dog by the grandmother\'s name.')) },
+    { label: 'Be honest about everything', run: (c) => (c.bond(c.s.job ? 9 : -6), c.s.job ? 'They nodded a lot, and gave you leftovers.' : 'There was a long silence after "between jobs".') },
+    { label: 'Invent a headache', run: (c) => (c.bond(-10), `${c.p.first} went alone, and came back with a list of your faults.`) } ] },
+  { id: 'ex-text', title: 'Are you up?', ages: [18, 80], who: (s) => (partner(s).length ? living(s, 'ex').filter((p) => p.romance) : []), text: (c) => `Your ex, ${c.p.first}, has texted: "been thinking about you".`, choices: [
+    { label: 'Delete it', run: (c) => (c.stat('happy', 3), 'You felt four seconds of regret, and then excellent.') },
+    { label: 'Show your partner', run: (c) => (partner(c.s).forEach((p) => c.bond(9, p)), 'You laughed about it together, and wrote a reply you did not send.') },
+    { label: 'Text back', run: (c) => { const p = partner(c.s)[0]; c.bond(12); if (c.r.chance(0.5)) { c.bond(-28, p); return `${p.first} saw your face light up, and then saw why.`; } return 'You chatted until two. Nothing happened, which is what you keep telling yourself.'; } } ] },
+  { id: 'anniversary', title: 'The date on the calendar', ages: [18, 110], who: partner, text: (c) => `${c.p.first} is being very quiet, and keeps looking at the calendar. It is your anniversary.`, choices: [
+    { label: 'Rush out for flowers', run: (c) => (c.cash(-60), c.r.chance(0.7) ? (c.bond(8), 'Petrol station roses. They were received with great kindness.') : (c.bond(-6), 'They said "Get well soon".')) },
+    { label: 'Admit you forgot', run: (c) => (c.bond(-3), c.stat('happy', 2), `So had ${c.p.first}. They had been trying to work out what the circle meant.`) } ] },
   { id: 'proposal', title: 'A question', ages: [21, 90], who: partner, when: (c) => c.p.tie === 'dating' && c.p.bond > 72, text: (c) => `${c.p.first} is on one knee. This is either a proposal or a shoelace.`, choices: [
     { label: 'Say yes', run: (c) => ((c.p.tie = 'engaged'), c.bond(15), c.stat('happy', 14), c.log(`You and ${c.p.first} got engaged.`, 'big'), 'Yes, obviously yes. The shoelace was also undone.') },
     { label: 'Ask for more time', run: (c) => (c.bond(-14), `${c.p.first} said of course, and was very quiet on the drive home.`) },
@@ -257,6 +274,17 @@ export const EVENTS: GameEvent[] = [
     { label: 'Tell the camel story', run: (c) => (c.r.chance(0.5) ? (c.bond(10), c.stat('happy', 9), 'The room was on the floor. Even the vicar.') : (c.bond(-18), 'You had been asked, specifically, not to tell the camel story.')) },
     { label: 'Decline', run: (c) => (c.bond(-9), 'A cousin did it. It had slides.') } ] },
 ];
+
+const BIOS = ['Looking for someone to split a starter with.', 'My mum wrote this. She says I am lovely.', 'Six foot, since apparently that matters. In heels.', 'Swipe right if you can fix a boiler.', 'I have a boat. It is a very small boat.', 'Fluent in sarcasm and Portuguese.', 'Must like my cat. The cat will not like you.', 'Here for a good time and a sensible bedtime.', 'I peaked in the school play.'];
+
+function swipe(c: Ctx, seek: 'f' | 'm' | 'any' | 'same'): string {
+  const { flags, did } = c.s;
+  if (seek !== 'same') flags.seek = seek === 'f' ? 1 : seek === 'm' ? 2 : 0;
+  did.swipes = (did.swipes ?? 0) + 1;
+  meetSomeone(c, flags.seek === 1 ? 'f' : flags.seek === 2 ? 'm' : 'any');
+  c.s.pending[0].id = 'swipe';
+  return '';
+}
 
 /** Ends a trial. `odds` is the chance of being found guilty. */
 function verdict(c: Ctx, odds: number): string {

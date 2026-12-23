@@ -5,12 +5,15 @@
  */
 import { AudioManager, Random } from '../../src/index';
 import { available, blocked, perform, performWith, personActions, personBlocked, ACTIONS, PERSON_ACTIONS } from './actions';
+import { City, type CityHost, type Option } from './city';
 import { avatar, court, petAvatar, scene, sky } from './art';
 import { CREW, CAREERS, COUNTRIES, COURSES, GRAD_COURSES, RIBBONS, careerOf, illnessOf } from './content';
 import {
-  Ctx, STAT_LABEL, ageUp, apply, bigGame, budget, buy, canBuy, choose, continueAs, currentEvent, enrol, funding, inSchool, jobTitle, leaveJob, living,
-  money, netWorth, newLife, personById, relation, rollBirth, sell, upgrade, whyNot, type Funding,
+  Ctx, STAT_LABEL, ageUp, apply, arrest, bigGame, budget, buy, canBuy, choose, continueAs, currentEvent, enrol, funding, inSchool, jobTitle, leaveJob, living,
+  money, netWorth, newLife, personById, relation, rollBirth, royalTitle, sell, settle, upgrade, whyNot, type Funding,
 } from './sim';
+import { STREET_LIMIT, askOut, attack, befriend, caught, fenceCar, mug, pickpocket, raid, stealCar, talk } from './street';
+import { PLACES, Town, type PlaceId } from './town';
 import type { Gender, Life, Person, StatName } from './types';
 
 interface Album {
@@ -92,6 +95,7 @@ function act(run: (c: Ctx) => string, person?: Person): void {
 }
 
 function finish(): void {
+  if (city && (life?.death || life?.prison || life?.city !== city.town.city)) closeCity();
   if (life?.death && !life.flags.recorded) {
     life.flags.recorded = 1;
     album.lives.push({ name: `${life.first} ${life.surname}`, years: `${life.birthYear}–${life.birthYear + life.age}`, age: life.age, cause: life.death.cause, ribbon: life.death.ribbon });
@@ -108,6 +112,7 @@ const bar = (v: number, colour = 'var(--ink)') => `<i class="bar"><i style="widt
 function occupation(s: Life): string {
   if (s.prison > 0) return `In prison, ${s.prison} ${s.prison === 1 ? 'year' : 'years'} left`;
   const parts: string[] = [];
+  if (s.flags.royal) parts.push(`${royalTitle(s)} of ${s.country}`);
   if (s.study) parts.push(`Studying ${s.study.course.toLowerCase()}`);
   else if (inSchool(s)) parts.push(s.age < 11 ? 'Primary school' : 'Secondary school');
   if (s.job) parts.push(jobTitle(s));
@@ -129,7 +134,8 @@ function renderMain(): void {
   document.documentElement.style.setProperty('--low', tone.low);
   if (!s) return;
   const corner = `<div class="corner"><button data-do="mute" aria-pressed="${album.muted}">${album.muted ? 'Sound off' : 'Sound on'}</button><button data-do="open:album">Album</button></div>`;
-  $('scene').innerHTML = scene(s) + corner;
+  const walk = s.age >= 6 && !s.prison && !s.death ? `<button class="walk" data-do="city">Walk around ${esc(s.city)}</button>` : '';
+  $('scene').innerHTML = scene(s) + corner + walk;
   const stat = (label: string, v: number) => `<div class="stat"><span>${label}<b>${Math.round(v)}</b></span>${bar(v, v < 25 ? 'var(--hot)' : 'var(--ink)')}</div>`;
   $('who').innerHTML = `<div class="name"><h1>${esc(s.first)} ${esc(s.surname)}</h1><span class="cash ${s.money < 0 ? 'neg' : ''}">${money(s.money)}</span></div>
 <p class="sub">${esc(occupation(s))} · ${esc(s.city)}, ${esc(s.country)}</p>
@@ -233,6 +239,21 @@ const SHEETS: Record<string, (s: Life, arg: string) => [string, string]> = {
 <h3>Past lives</h3>${[...album.lives].reverse().map((l) => `<div class="row"><span><b>${esc(l.name)}</b><small>${l.years}, ${esc(l.cause)}</small></span><span class="end">${l.ribbon}</span></div>`).join('') || '<p>None yet. This is your first go.</p>'}
 <h3>Start over</h3><button class="choice" data-do="open:restart">Abandon this life</button>`];
   },
+  emigrate: (s) => ['Move abroad', `<p>It costs ${money(7000)}, and you will leave your job behind. A criminal record makes a visa harder to get.</p><label>Where to?<select id="dest">${COUNTRIES.filter((c) => c.name !== s.country).map((c) => `<option>${c.name}</option>`).join('')}</select></label><button class="choice main" data-do="move">Apply for a visa</button>`],
+  place(s, id) {
+    const place = PLACE_ACTIONS[id as PlaceId];
+    const list = available(s).filter((a) => place.includes(a.id));
+    let h = '';
+    if (id === 'home') h += row('leave-city', 'Go inside', 'Back to your journal');
+    if (id === 'work') h += (s.job ? row('hard', 'Work harder', jobTitle(s), '', !!s.did.hard) + row('raise', 'Ask for a raise', money(s.job.salary), '', !!s.did.raise) : '') + (s.age >= 13 ? row('open:work', 'See who is hiring', 'Jobs and courses') : '');
+    if (id === 'dealer') h += s.age >= 18 ? row('open:money', 'Look at homes and cars', 'Buy, sell or get a mortgage') : '';
+    if (id === 'police' && s.flags.unsolved) h += row('surrender', 'Confess to murder', 'It has been on your mind');
+    h += list.map((a) => {
+      const why = blocked(s, a);
+      return row(`do:${a.id}`, a.label, why ?? a.hint, a.cost ? money(a.cost) : '', !!why);
+    }).join('');
+    return [PLACES[id as PlaceId], h || '<p>There is nothing for you to do here at the moment.</p>'];
+  },
   restart: () => ['Abandon this life?', '<p>It will not be added to the album, and it cannot be brought back.</p><button class="choice main" data-do="abandon">Abandon it and be born again</button><button class="choice" data-do="close">Keep living</button>'],
 };
 
@@ -303,6 +324,108 @@ function gameView(g: NonNullable<typeof game>): string {
 <button class="choice main" data-do="${over ? 'final' : 'shoot'}">${over ? 'Hear the buzzer' : 'Shoot'}</button></div>`;
 }
 
+// ---- the city --------------------------------------------------------------
+
+/** What each building offers: the same actions as the Do panel, in the place you would go for them. */
+const PLACE_ACTIONS: Record<PlaceId, string[]> = {
+  home: ['meditate', 'practise-writing', 'practise-music', 'post', 'dating-app'], work: ['embezzle'], school: ['study', 'tryout', 'practise-acting', 'driving-test'],
+  gym: ['gym', 'practise-sport'], library: ['library', 'study', 'write-book'], hospital: ['doctor', 'therapy', 'surgery'], bank: [], museum: [],
+  casino: ['casino', 'lottery', 'races'], club: ['club', 'date-f', 'date-m', 'fling'], cafe: ['friend', 'date-f', 'date-m', 'volunteer'], shop: ['shoplift', 'haircut', 'spa'],
+  police: [], airport: ['holiday', 'emigrate'], dealer: [], docks: ['crew-join', 'crew-job', 'crew-leave', 'con'], shelter: ['dog', 'volunteer'], court: ['big-game', 'practise-basketball', 'tryout'],
+};
+let city: City | null = null;
+
+/** Runs something in the street: the result is a line on screen instead of a dialog. */
+function street(run: (c: Ctx) => string): string {
+  const s = life!;
+  const text = run(new Ctx(s, rng));
+  settle(s);
+  if (s.death) sheet = 'end';
+  const waiting = s.death || s.pending.length;
+  if (waiting) finish();
+  else {
+    save();
+    renderMain();
+  }
+  return text;
+}
+
+const host = (s: Life): CityHost => ({
+  city: s.city, country: s.country, look: s.look, age: s.age, muted: album.muted,
+  cars: s.flags.licence ? s.assets.filter((a) => a.kind === 'car').length : 0,
+  money: () => money(s.money),
+  options(t: Town): Option[] {
+    const { door, walker, car } = t.near();
+    const out: Option[] = [];
+    if (t.car) {
+      if (door?.place === 'docks' && t.car.stolen) out.push({ id: 'fence', label: 'Sell the car for parts', bad: true });
+      return [...out, { id: 'leave-car', label: 'Get out' }];
+    }
+    if (walker?.state === 'down') out.push({ id: 'attack', label: `Kill ${walker.name}`, bad: true });
+    const calm = t.wanted < 1;
+    if (door && calm) out.push({ id: 'enter', label: door.place === 'court' ? 'Play basketball' : `Go into: ${PLACES[door.place]}` });
+    if (door && calm && s.age >= 18 && (door.place === 'bank' || door.place === 'museum') && !s.did[`raid:${door.place}`]) out.push({ id: 'raid', label: `Rob the ${door.place}`, bad: true });
+    if (car && s.age >= 16) out.push({ id: 'car', label: car.own ? 'Drive your car' : car.kind === 'traffic' ? 'Hijack the car' : 'Steal the car', bad: !car.own });
+    if (walker && (walker.state === 'walk' || walker.state === 'back')) {
+      out.push({ id: 'talk', label: `Talk to ${walker.name}` });
+      const more = (s.did.met ?? 0) < 6;
+      if (s.age >= 18 && more) out.push({ id: 'befriend', label: 'Make friends' });
+      if (s.age >= 18 && more && !living(s, 'partner').length) out.push({ id: 'ask', label: 'Ask out' });
+      if (s.age >= 10 && !walker.robbed) out.push({ id: 'pocket', label: 'Pick pocket', bad: true });
+      if (s.age >= 18 && !walker.robbed) out.push({ id: 'mug', label: 'Mug', bad: true });
+      if (s.age >= 18) out.push({ id: 'attack', label: 'Attack', bad: true });
+    }
+    return out;
+  },
+  run(id, t) {
+    const { door, walker } = t.near();
+    if (id === 'enter' && door) {
+      open(`place:${door.place}`);
+      return '';
+    }
+    if (id === 'leave-car') {
+      t.leaveCar();
+      return '';
+    }
+    return street((c) => {
+      if (id === 'fence') return fenceCar(c, t);
+      if (id === 'raid' && (door?.place === 'bank' || door?.place === 'museum')) return raid(c, t, door.place);
+      if (id === 'car') return stealCar(c, t);
+      if (!walker) return '';
+      if (id === 'talk') return talk(c, walker);
+      if (id === 'befriend') return befriend(c, walker);
+      if (id === 'ask') return askOut(c, walker), '';
+      if (id === 'pocket') return pickpocket(c, t, walker);
+      if (id === 'mug') return mug(c, t, walker);
+      return attack(c, t, walker);
+    });
+  },
+  busted(t) {
+    closeCity();
+    act((c) => caught(c, t.charge, t.loot));
+  },
+  leave: () => closeCity(),
+});
+
+function openCity(): void {
+  const s = life!;
+  if (city || s.death || s.prison || s.pending.length) return;
+  sheet = '';
+  renderDialog();
+  const h = host(s);
+  $('app').inert = true;
+  city = new City($('city'), h, new Town(s.city, s.country, rng, h.cars));
+  if ((s.did.street ?? 0) >= STREET_LIMIT) city.toast('The whole town is watching you. No street crime until next year.');
+}
+
+function closeCity(): void {
+  city?.close();
+  city = null;
+  $('app').inert = false;
+  if (sheet.startsWith('place')) sheet = '';
+  renderMain();
+}
+
 // ---- dialogs ---------------------------------------------------------------
 
 let draft = rollBirth(rng);
@@ -346,6 +469,7 @@ function renderDialog(): void {
   const scroll = same ? (scrolls[sheet] ?? 0) : 0;
   if (!locked) dlg.dataset.sheet = sheet;
   dlg.innerHTML = html;
+  city?.pause(!!html);
   if (!html) {
     if (dlg.open) dlg.close();
     dlg.dataset.sheet = '';
@@ -400,6 +524,10 @@ const COMMANDS: Record<string, (arg: string, arg2: string) => void> = {
   },
   open: (name, arg) => (life!.death && name !== 'album' ? open('end') : open(arg ? `${name}:${arg}` : name)),
   close: () => ((sheet = ''), renderDialog()),
+  'leave-city'() {
+    closeCity();
+    COMMANDS.close('', '');
+  },
   ok() {
     outcome = null;
     if (life!.death) sheet = 'end';
@@ -452,7 +580,15 @@ const COMMANDS: Record<string, (arg: string, arg2: string) => void> = {
     game = null;
     act((c) => bigGame(c, made));
   },
-  do: (id) => id === 'big-game' ? startGame() : act((c) => perform(ACTIONS.find((a) => a.id === id)!, c)),
+  city: () => openCity(),
+  move() {
+    const to = $<HTMLSelectElement>('dest').value;
+    sheet = '';
+    const s = life!;
+    act((c) => perform(ACTIONS.find((a) => a.id === 'emigrate')!, new Ctx(s, c.r, undefined, to)));
+  },
+  surrender: () => act((c) => arrest(c, 'murder', 18)),
+  do: (id) => id === 'big-game' ? startGame() : id === 'emigrate' ? open('emigrate') : act((c) => perform(ACTIONS.find((a) => a.id === id)!, c)),
   with: (id, who) => act((c) => performWith(PERSON_ACTIONS.find((a) => a.id === id)!, c), personById(life!, Number(who))),
   heir: (id) => begin(continueAs(life!, Number(id), rng)),
   rebirth: () => begin(null),

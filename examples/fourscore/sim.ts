@@ -18,6 +18,8 @@ export class Ctx {
     readonly s: Life,
     readonly r: Random,
     readonly p: Person = undefined as unknown as Person,
+    /** A pick made on the page, such as the country to move to. */
+    readonly choice = '',
   ) {}
   stat(name: StatName, by: number): void {
     this.s.stats[name] = clamp(this.s.stats[name] + by);
@@ -52,6 +54,13 @@ export const partnerOf = (s: Life) => living(s, 'partner')[0];
 export const parentsOf = (s: Life) => living(s, 'mother', 'father');
 export const personById = (s: Life, id: number | undefined) => s.people.find((p) => p.id === id);
 export const inSchool = (s: Life) => s.age >= 5 && s.age < 18 && !s.droppedOut;
+
+/** King, princess and so on; empty for commoners. */
+export function royalTitle(s: Life): string {
+  if (!s.flags.royal) return '';
+  const [f, m, x] = s.flags.monarch ? ['Queen', 'King', 'Sovereign'] : ['Princess', 'Prince', 'Royal'];
+  return s.gender === 'f' ? f : s.gender === 'm' ? m : x;
+}
 
 export function relation(p: Person): string {
   if (p.kind === 'sibling') return p.sex === 'f' ? 'sister' : 'brother';
@@ -97,15 +106,19 @@ export interface BirthOptions {
   gender?: Gender;
   country?: string;
   look?: Look;
+  /** Force or rule out a royal birth; otherwise it is luck, in countries that have a monarchy. */
+  royal?: boolean;
 }
 
-export function rollBirth(r: Random, country = r.pick(COUNTRIES).name, gender: Gender = r.pick<Gender>(['f', 'm'])): Required<BirthOptions> {
+type Birth = Required<Omit<BirthOptions, 'royal'>>;
+
+export function rollBirth(r: Random, country = r.pick(COUNTRIES).name, gender: Gender = r.pick<Gender>(['f', 'm'])): Birth {
   const c = countryOf(country);
   const sex: Sex = gender === 'x' ? r.pick<Sex>(['f', 'm']) : gender;
   return { country, gender, first: r.pick(c[sex]), surname: r.pick(c.surnames), look: randomLook(r, r.pick(c.skins), sex) };
 }
 
-function blankLife(b: Required<BirthOptions>, r: Random): Life {
+function blankLife(b: Birth, r: Random): Life {
   return {
     version: 1, first: b.first, surname: b.surname, gender: b.gender, country: b.country, city: r.pick(countryOf(b.country).cities),
     birthYear: new Date().getFullYear(), generation: 1, age: 0,
@@ -136,6 +149,11 @@ export function newLife(r: Random, opts: BirthOptions = {}): Life {
     surname: opts.surname?.trim() || rolled.surname,
   }, r);
   s.familyWealth = r.pick([4000, 20000, 60000, 60000, 150000, 400000, 2500000]);
+  if (opts.royal ?? (countryOf(s.country).monarchy && r.chance(0.04))) {
+    s.flags.royal = 1;
+    s.familyWealth = 40_000_000;
+    s.fame = 30;
+  }
   const kin = { surname: s.surname };
   const skin = s.look.skin;
   const mum = makePerson(s, r, 'mother', { ...kin, sex: 'f', age: r.int(20, 40), bond: r.int(65, 100) });
@@ -149,6 +167,7 @@ export function newLife(r: Random, opts: BirthOptions = {}): Life {
   }
   const start = r.pick(['during a thunderstorm', 'two weeks late', 'in the back of a taxi', 'on a very ordinary Tuesday', 'at four in the morning', 'during the football final']);
   note(s, `You were born in ${s.city}, ${s.country}, ${start}.`, 'big');
+  if (s.flags.royal) note(s, `There was a gun salute. You are ${royalTitle(s)} ${s.first} of ${s.country}.`, 'big');
   note(s, `Your parents are ${mum.first} (${mum.age}) and ${dad.first} (${dad.age}).`);
   for (const sib of living(s, 'sibling')) note(s, `Your ${relation(sib)} ${sib.first}, aged ${sib.age}, asks when you are going back.`);
   refreshMarkets(s, r);
@@ -206,7 +225,8 @@ function refreshMarkets(s: Life, r: Random): void {
 
 export const netWorth = (s: Life) => s.money + s.fund - s.studentLoan + s.assets.reduce((n, a) => n + a.value - a.loan, 0);
 export const hasHome = (s: Life) => s.assets.some((a) => a.kind === 'home');
-const livesWithParents = (s: Life) => !hasHome(s) && s.age < 26 && parentsOf(s).length > 0 && partnerOf(s)?.tie !== 'married';
+const sharesHome = (p: Person | undefined) => !!p && (p.tie === 'married' || !!p.livein);
+const livesWithParents = (s: Life) => !hasHome(s) && s.age < 26 && parentsOf(s).length > 0 && !sharesHome(partnerOf(s));
 
 export interface BudgetLine {
   label: string;
@@ -222,8 +242,9 @@ export function budget(s: Life): BudgetLine[] {
   add('Pension', s.pension);
   if (s.crew) add('Envelopes of cash', CREW[s.crew.rank][1]);
   if (s.age < 18) return lines;
+  if (s.flags.royal) add('Royal allowance', s.flags.monarch ? 900000 : 120000);
   const spouse = partnerOf(s);
-  if (spouse?.tie === 'married') add(`${spouse.first}'s share`, spouse.income * 0.3);
+  if (sharesHome(spouse)) add(`${spouse.first}'s share`, spouse.income * 0.3);
   add('Food and bills', livesWithParents(s) ? -2500 : s.study ? -5000 : -10500 - Math.max(0, s.job?.salary ?? 0) * 0.08);
   if (!hasHome(s) && !livesWithParents(s)) add('Rent', s.study ? -4000 : -9500);
   add('Children', -5200 * living(s, 'child').filter((c) => c.age < 18).length);
@@ -385,13 +406,16 @@ export function endRelationship(c: Ctx, p: Person): string {
   p.bond = clamp(p.bond - 45);
   c.stat('happy', -12);
   c.s.flags.marriedAt = 0;
+  c.s.flags.breakups = (c.s.flags.breakups ?? 0) + 1;
+  p.livein = false;
+  p.romance = true;
   let settlement = 0;
-  if (married && c.s.money > 0) {
+  if (married && !p.prenup && c.s.money > 0) {
     settlement = Math.round(c.s.money * 0.4);
     c.cash(-settlement);
   }
   c.log(married ? `You and ${p.first} divorced.` : `You and ${p.first} broke up.`, 'bad');
-  return married ? `The divorce is final. ${settlement ? `${p.first} leaves with ${money(settlement)} and the good saucepan.` : 'There was nothing to divide but the cutlery.'}` : `It's over. You get custody of the playlist.`;
+  return married ? `The divorce is final. ${settlement ? `${p.first} leaves with ${money(settlement)} and the good saucepan.` : p.prenup ? 'The prenup held. Your money stays yours.' : 'There was nothing to divide but the cutlery.'}` : `It's over. You get custody of the playlist.`;
 }
 
 export function sendToPrison(c: Ctx, years: number, why: string): void {
@@ -511,7 +535,7 @@ function yearOfHoops(c: Ctx): void {
 export function mortality(age: number, health: number): number {
   if (health <= 0) return 1;
   if (age < 18) return 0;
-  return Math.min(0.95, 0.0003 * Math.exp(0.092 * (age - 25)) * clamp(1.9 - health / 55, 0.35, 1.9));
+  return Math.min(0.95, 0.00022 * Math.exp(0.092 * (age - 25)) * clamp(1.9 - health / 55, 0.35, 1.9));
 }
 
 export function die(s: Life, cause: string): void {
@@ -526,6 +550,7 @@ export function ribbonFor(s: Life): string {
   const kids = s.people.filter((p) => p.kind === 'child').length;
   const c = s.job ? careerOf(s.job.career) : null;
   const checks: [string, boolean][] = [
+    ['Crowned head', !!s.flags.monarch],
     ['Cold blood', !!s.flags.murderer],
     ['Perfect crime', !!s.flags.kills],
     ['The boss', s.crew?.rank === CREW.length - 1],
@@ -540,6 +565,7 @@ export function ribbonFor(s: Life): string {
     ['Never settled', (s.flags.countries ?? 1) >= 3],
     ['Gone too soon', s.age < 40],
     ['Ever after', !!s.flags.marriedAt && s.age - s.flags.marriedAt >= 40],
+    ['Heartbreaker', (s.flags.breakups ?? 0) >= 5],
     ['Animal person', (s.flags.pets ?? 0) >= 3],
     ['Lifelong student', s.education === 3],
     ['Comfortable', worth >= 1e6],
@@ -624,6 +650,11 @@ function yearOfPeople(c: Ctx): void {
       c.log(`${p.first} said they had been unhappy for a while.`);
       endRelationship(c, p);
     }
+  }
+  if (s.flags.royal && !s.flags.monarch && !parentsOf(s).length && !living(s, 'sibling').some((p) => p.age > s.age)) {
+    s.flags.monarch = 1;
+    s.fame = clamp(s.fame + 40);
+    c.log(`You were crowned ${royalTitle(s)} of ${s.country}.`, 'big');
   }
   const mum = living(s, 'mother')[0];
   if (mum && mum.age < 42 && s.age < 12 && r.chance(0.06)) {
