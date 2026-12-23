@@ -12,6 +12,7 @@ import {
   Ctx, STAT_LABEL, ageUp, apply, arrest, bigGame, budget, buy, canBuy, choose, continueAs, currentEvent, enrol, funding, inSchool, jobTitle, leaveJob, living,
   money, netWorth, newLife, personById, relation, rollBirth, royalTitle, sell, settle, upgrade, whyNot, type Funding,
 } from './sim';
+import { room } from './rooms';
 import { STREET_LIMIT, askOut, attack, befriend, caught, fenceCar, mug, pickpocket, raid, stealCar, talk } from './street';
 import { PLACES, Town, type PlaceId } from './town';
 import type { Gender, Life, Person, StatName } from './types';
@@ -252,7 +253,7 @@ const SHEETS: Record<string, (s: Life, arg: string) => [string, string]> = {
       const why = blocked(s, a);
       return row(`do:${a.id}`, a.label, why ?? a.hint, a.cost ? money(a.cost) : '', !!why);
     }).join('');
-    return [PLACES[id as PlaceId], h || '<p>There is nothing for you to do here at the moment.</p>'];
+    return [PLACES[id as PlaceId], room(id as PlaceId, s) + (h || '<p>There is nothing for you to do here at the moment.</p>')];
   },
   restart: () => ['Abandon this life?', '<p>It will not be added to the album, and it cannot be brought back.</p><button class="choice main" data-do="abandon">Abandon it and be born again</button><button class="choice" data-do="close">Keep living</button>'],
 };

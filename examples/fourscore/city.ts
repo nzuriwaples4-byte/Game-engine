@@ -1,19 +1,14 @@
 // Draws the Town with Kiln (canvas, camera, input, sound) and puts an HTML heads-up display on top.
 import { Engine, Rect, Scene, type Renderer } from '../../src/index';
-import { HAIR, SHIRT, SKIN, mix } from './art';
-import { countryOf, type Region } from './countries';
-import { BLOCK_H, BLOCK_W, COLS, PLACES, ROAD, ROWS, TOWN_H, TOWN_W, Town, WALK, blockAt, type Car, type PlaceId } from './town';
+import { FACE, PALETTES, TILE_H, TILE_W, drawBird, drawCar, drawDog, drawLamp, drawPerson, drawTree, paintBlock, type Livery, type Palette, type Weather } from './cityart';
+import { Random } from '../../src/index';
+import { countryOf } from './countries';
+import { COLS, PLACES, ROWS, TOWN_H, TOWN_W, Town, blockAt, type PlaceId } from './town';
 import type { Look } from './types';
 
-interface Palette { road: string; walk: string; grass: string; leaf: string; walls: string[]; roofs: string[]; palm: boolean }
-const PALETTES: Record<Region, Palette> = {
-  temperate: { road: '#4d5862', walk: '#c9c6bd', grass: '#7fb069', leaf: '#3f7d4e', walls: ['#b5563c', '#d9c8a5', '#8f6b57', '#cfd3d1', '#a8443a', '#e4d6b8'], roofs: ['#6b4a43', '#59666f', '#7a5648', '#4c5a66', '#6f4038', '#66707a'], palm: false },
-  northern: { road: '#4a5663', walk: '#d3d8da', grass: '#86ab86', leaf: '#2f6655', walls: ['#c94f3d', '#e8c15a', '#4d86a3', '#ece7dc', '#d98a4e', '#7ba08a'], roofs: ['#39434e', '#4a5560', '#2f3a45', '#55616c', '#434e59', '#3b4752'], palm: false },
-  mediterranean: { road: '#6a655f', walk: '#e2d6be', grass: '#a3b06a', leaf: '#5d7a45', walls: ['#f2e6cf', '#eec894', '#e5a67c', '#f7efdf', '#e8b9a0', '#f0d8a8'], roofs: ['#c8623f', '#b9553a', '#d0754c', '#bf5d3e', '#c96b48', '#ad4f36'], palm: true },
-  desert: { road: '#77705f', walk: '#e6d6b2', grass: '#b9b56f', leaf: '#6d8a4a', walls: ['#e9cf9f', '#dcb885', '#f1dfb9', '#cfa977', '#e6c592', '#f4e6c8'], roofs: ['#d9bd8c', '#c9a873', '#e2caa0', '#bf9c68', '#d3b581', '#e8d4ae'], palm: true },
-  tropical: { road: '#55605f', walk: '#d9ceb4', grass: '#6fb56b', leaf: '#2f8557', walls: ['#f0a35e', '#4fa9a6', '#f4d27a', '#e2788a', '#f3ead6', '#7fb8d6'], roofs: ['#8d6a55', '#a85f45', '#76808a', '#93694d', '#6d7f7a', '#b0704f'], palm: true },
-  eastasia: { road: '#48515c', walk: '#cfcfcb', grass: '#86b27c', leaf: '#3c7a56', walls: ['#e8e6df', '#b9c2c7', '#d6c4a8', '#9aa7b0', '#efe9dc', '#c98f77'], roofs: ['#4b5866', '#6b7681', '#3e4a57', '#58646f', '#7b8690', '#525f6b'], palm: false },
-};
+/** Painted blocks kept in memory; more than ever fit on a screen at once. */
+const KEEP = 16;
+const LIVERIES: Livery[] = ['plain', 'van', 'hatch', 'plain', 'taxi', 'hatch'];
 const CAR_COLOURS = ['#d64a33', '#e9e6dd', '#2f6f91', '#2b3138', '#e3b23c', '#5b8f6b'];
 
 export interface Option { id: string; label: string; bad?: boolean }
@@ -37,13 +32,32 @@ export interface CityHost {
 class CityScene extends Scene {
   override background = '#4d5862';
   private readonly palette: Palette;
+  private readonly weather: Weather;
+  private readonly blocks = new Map<string, HTMLCanvasElement>();
+  private readonly lamps: { x: number; y: number }[] = [];
+  private readonly birds: { x: number; y: number; hx: number; hy: number; air: number; face: number }[] = [];
   /** The place picked in the list, pointed at until you get there. */
   goal: PlaceId | '' = '';
   private anchor: { x: number; y: number } | null = null;
 
   constructor(private readonly town: Town, private readonly host: CityHost, private readonly tick: () => void) {
     super();
-    this.palette = PALETTES[countryOf(host.country).region];
+    const { region } = countryOf(host.country);
+    this.palette = PALETTES[region];
+    // The weather belongs to the place and the year, so coming back in does not change it.
+    const sky = new Random(host.age * 53 + host.city.length * 911 + host.city.charCodeAt(0));
+    const wet = sky.chance(region === 'desert' ? 0.03 : 0.24);
+    const snow = region === 'northern' ? sky.chance(0.35) : region === 'temperate' && sky.chance(0.08);
+    this.weather = { rain: wet && !snow, snow, lit: this.dark > 0.12 };
+    for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
+      const b = blockAt(i, j);
+      for (const x of [b.x + 20, b.x + b.w - 20]) this.lamps.push({ x, y: b.y + 3 }, { x, y: b.y + b.h - 1.5 });
+    }
+    for (const [n, q] of town.plan.parks.entries()) for (let k = 0; k < 7; k++) {
+      const hx = q.x + (n % 2 ? 22 : q.w - 24) + sky.range(-17, 17);
+      const hy = q.y + q.h / 2 + sky.range(-5, 6);
+      this.birds.push({ x: hx, y: hy, hx, hy, air: 0, face: sky.sign() });
+    }
   }
 
   override create(): void {
@@ -68,192 +82,200 @@ class CityScene extends Scene {
       y = (pointer.y - this.anchor.y) / 32;
     }
     this.town.step(dt, x, y);
+    this.stepBirds(dt);
     this.tick();
   }
 
+  /** The painted picture of one block, made the first time it comes into view. */
+  private block(i: number, j: number, ratio: number): HTMLCanvasElement {
+    const key = `${i},${j}`;
+    let pic = this.blocks.get(key);
+    if (pic) this.blocks.delete(key);
+    else {
+      pic = document.createElement('canvas');
+      pic.width = Math.ceil((TILE_W + 1) * ratio);
+      pic.height = Math.ceil((TILE_H + 1) * ratio);
+      const g = pic.getContext('2d')!;
+      g.scale(pic.width / (TILE_W + 1), pic.height / (TILE_H + 1));
+      g.translate(0.5 - i * TILE_W, 0.5 - j * TILE_H);
+      paintBlock(g, this.town.plan, i, j, this.palette, this.weather, this.host.city.length * 977);
+      if (this.blocks.size >= KEEP) this.blocks.delete(this.blocks.keys().next().value!);
+    }
+    // Last in the map means most recently used.
+    this.blocks.set(key, pic);
+    return pic;
+  }
+
+  /** Repaint everything, for when the web font arrives after the first signs were painted. */
+  repaint(): void {
+    this.blocks.clear();
+  }
+
   override renderWorld(r: Renderer): void {
-    const { palette: p, town: t } = this;
+    const { palette: p, town: t, weather, time } = this;
+    const g = r.ctx;
     const v = this.camera.view;
     const inView = (x: number, y: number, m: number) => x > v.x - m && x < v.right + m && y > v.y - m && y < v.bottom + m;
-    r.fillRect(v.x - 20, v.y - 20, v.w + 40, v.h + 40, p.road);
-    const line = mix(p.road, '#ffffff', 0.45);
-    for (let i = 0; i <= COLS; i++) for (let y = 4; y < TOWN_H; y += 24) if ((y % (BLOCK_H + ROAD)) > ROAD) r.fillRect(i * (BLOCK_W + ROAD) + ROAD / 2 - 1, y, 2, 12, line);
-    for (let j = 0; j <= ROWS; j++) for (let x = 4; x < TOWN_W; x += 24) if ((x % (BLOCK_W + ROAD)) > ROAD) r.fillRect(x, j * (BLOCK_H + ROAD) + ROAD / 2 - 1, 12, 2, line);
-
-    for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
-      const b = blockAt(i, j);
-      if (!inView(b.x + b.w / 2, b.y + b.h / 2, 190)) continue;
-      for (const side of [-1, 1]) for (let k = 0; k < 5; k++) {
-        r.fillRect(side < 0 ? b.x - ROAD + 9 + k * 9 : b.x + b.w + 9 + k * 9, b.y + 4, 5, 14, line, 0.8);
+    const ratio = Math.min(4, Math.max(2, r.pixelRatio));
+    for (let j = Math.max(0, Math.floor(v.y / TILE_H)); j <= Math.min(ROWS, Math.floor(v.bottom / TILE_H)); j++) {
+      for (let i = Math.max(0, Math.floor(v.x / TILE_W)); i <= Math.min(COLS, Math.floor(v.right / TILE_W)); i++) {
+        g.drawImage(this.block(i, j, ratio), i * TILE_W - 0.5, j * TILE_H - 0.5, TILE_W + 1, TILE_H + 1);
       }
-      r.fillRect(b.x, b.y, b.w, b.h, mix(p.walk, '#000000', 0.16));
-      r.fillRect(b.x + 1, b.y + 1, b.w - 2, b.h - 3, p.walk);
-      r.fillRect(b.x + WALK, b.y + WALK, b.w - WALK * 2, b.h - WALK * 2, mix(p.walk, '#3a4048', 0.35));
     }
-    for (const g of t.plan.parks) r.fillRect(g.x, g.y, g.w, g.h, p.grass);
-    const court = t.plan.doors.find((d) => d.place === 'court')!;
-    r.fillRect(court.x - 52, court.y - 34, 104, 68, '#b5532f');
-    r.strokeRect(court.x - 48, court.y - 30, 96, 60, '#ffe3c2', 2);
-    r.line(court.x, court.y - 30, court.x, court.y + 30, '#ffe3c2', 2);
-    r.strokeCircle(court.x, court.y, 11, '#ffe3c2', 2);
-    for (const s of [-1, 1]) {
-      r.fillRect(court.x + s * 48 - 2, court.y - 9, 4, 18, '#f6f1e4');
-      r.strokeCircle(court.x + s * 41, court.y, 4, '#d63a20', 2);
-    }
+    g.lineCap = 'round';
 
-    for (const b of t.plan.buildings) {
-      if (!inView(b.x + b.w / 2, b.y + b.h / 2, 110)) continue;
-      const wall = p.walls[b.tone];
-      const face = 25;
-      r.fillPolygon([{ x: b.x + b.w, y: b.y + 8 }, { x: b.x + b.w + 9, y: b.y + 17 }, { x: b.x + b.w + 9, y: b.y + b.h }, { x: b.x + b.w, y: b.y + b.h }], '#10202c', 0.24);
-      r.fillRect(b.x, b.y, b.w, b.h - face, p.roofs[b.tone]);
-      r.fillRect(b.x + 4, b.y + 4, b.w - 8, b.h - face - 8, mix(p.roofs[b.tone], '#ffffff', 0.12));
-      if (b.w > 50) {
-        r.fillRect(b.x + b.w * 0.62, b.y + 10, 14, 10, mix(p.roofs[b.tone], '#000000', 0.25));
-        r.fillRect(b.x + b.w * 0.62, b.y + 8, 14, 7, mix(p.roofs[b.tone], '#ffffff', 0.35));
-      }
-      const wy = b.y + b.h - face;
-      r.fillRect(b.x, wy, b.w, face, wall);
-      r.fillRect(b.x, wy, b.w, 3, mix(wall, '#000000', 0.22));
-      const n = Math.floor((b.w - 8) / 15);
-      const mid = Math.floor(n / 2);
-      for (let k = 0; k < n; k++) {
-        const x = b.x + (b.w - n * 15) / 2 + k * 15 + 3;
-        if (b.place && Math.abs(b.x + b.w / 2 - x - 4) < 13) continue;
-        if (!b.place && k === mid) r.fillRect(x, wy + 10, 9, 15, mix(wall, '#2a1a22', 0.65));
-        else {
-          r.fillRect(x, wy + 7, 9, 10, this.dark > 0.2 ? '#ffd884' : '#35566b');
-          r.fillRect(x, wy + 7, 4, 4, '#ffffff', 0.35);
+    // Moving water, casino bulbs and club neon.
+    t.plan.water.forEach((w, n) => {
+      const cx = w.x + w.w / 2;
+      const cy = w.y + w.h / 2;
+      if (!inView(cx, cy, 60)) return;
+      if (n === 0) for (let k = 0; k < 6; k++) {
+        const x = w.x + 12 + ((k * 23 + time * 5) % (w.w - 30));
+        r.line(x, w.y + 11 + k * 6, x + 8, w.y + 11 + k * 6, '#ffffff66', 0.9);
+      } else {
+        for (let k = 0; k < 3; k++) r.strokeCircle(cx, cy, 6 + ((time * 9 + k * 4) % 11), '#ffffff66', 0.7);
+        for (let k = 0; k < 18; k++) {
+          const s = (time * 1.3 + k / 18) % 1;
+          const a = k * 2.4;
+          r.fillCircle(cx + Math.cos(a) * s * 11, cy - 4 - Math.sin(s * Math.PI) * 15 + Math.sin(a) * s * 7, 1.2, '#e8fbff', 0.9 - s * 0.6);
         }
       }
-      if (b.place) {
-        const x = b.x + b.w / 2;
-        r.fillRect(x - 9, wy + 6, 18, 19, '#1c2a33');
-        r.fillRect(x - 7, wy + 8, 6, 17, '#e8c15a');
-        r.fillRect(x + 1, wy + 8, 6, 17, '#e8c15a');
-        const label = PLACES[b.place];
-        const w = r.measureText(label, { size: 10, bold: true, font: 'Figtree, sans-serif' }) + 14;
-        r.fillRect(x - w / 2, wy - 13, w, 16, b.place === 'home' ? '#d63a20' : '#142a35');
-        r.text(label, x, wy - 5, { size: 10, bold: true, font: 'Figtree, sans-serif', align: 'center', baseline: 'middle', color: '#fff' });
-      }
+    });
+    for (const b of t.plan.buildings) if ((b.place === 'casino' || b.place === 'club') && inView(b.x + b.w / 2, b.y + b.h, 90)) {
+      const y = b.y + b.h - FACE;
+      const casino = b.place === 'casino';
+      const sign = casino ? 34 : 42;
+      for (let k = 0; k * 7 < b.w - 4; k++) if (Math.abs(b.x + 3 + k * 7 - b.x - b.w / 2) > sign) r.fillCircle(b.x + 3 + k * 7, y + 1.5, 1.3, casino ? ((k + Math.floor(time * 5)) % 3 ? '#8a5a2a' : '#ffe27a') : ['#ff5fc4', '#58d8ff', '#a77bff'][(k + Math.floor(time * 4)) % 3]);
     }
-    for (const d of t.plan.doors) if (d.place !== 'court') r.fillRect(d.x - 9, d.y - 7, 18, 4, '#d63a20');
 
-    for (const c of t.cars) if (inView(c.x, c.y, 40)) this.car(r, c, CAR_COLOURS[c.colour], c.own);
+    for (const d of t.plan.doors) if (d.place !== 'court') {
+      r.fillRect(d.x - 10, d.y - 7, 20, 5, '#a82a16');
+      r.fillRect(d.x - 9, d.y - 6.4, 18, 3.6, '#d63a20');
+    }
 
-    type Figure = { y: number; draw: () => void };
-    const figures: Figure[] = [];
-    for (const w of t.walkers) if (inView(w.x, w.y, 30)) figures.push({ y: w.state === 'walk' || w.state === 'flee' || w.state === 'back' ? w.y : 0, draw: () => {
-      if (w.state === 'gone') {
-        // A chalk outline is all anyone sees.
-        r.strokeCircle(w.x - 9, w.y, 4, '#ffffff', 1.6);
-        r.line(w.x - 5, w.y, w.x + 7, w.y, '#ffffff', 1.6);
-        r.line(w.x - 2, w.y, w.x + 2, w.y - 7, '#ffffff', 1.6);
-        r.line(w.x + 7, w.y, w.x + 13, w.y - 4, '#ffffff', 1.6);
-        r.line(w.x + 7, w.y, w.x + 13, w.y + 4, '#ffffff', 1.6);
-      } else this.person(r, w.x, w.y, w.look, w.face, w.stride, w.state === 'down', 1, false, w.age);
-    } });
-    for (const c of t.cops) if (inView(c.x, c.y, 40)) figures.push({ y: c.y, draw: () => {
-      if (c.driving) this.car(r, { x: c.x, y: c.y, angle: c.angle }, '#f4f6f7', false, true);
-      else this.person(r, c.x, c.y, { skin: 2, hair: 0, style: 5, shirt: 3 }, c.face, c.stride, false, 1, true);
+    for (const [n, c] of t.cars.entries()) if (inView(c.x, c.y, 60)) drawCar(g, c.x, c.y, c.angle, CAR_COLOURS[c.colour], c.own ? 'plain' : c.colour === 4 ? 'taxi' : LIVERIES[(n + c.colour) % 6] === 'taxi' ? 'plain' : LIVERIES[(n + c.colour) % 6], time, c.own, this.dark > 0.12 && c.kind !== 'parked');
+
+    const figures: { y: number; draw: () => void }[] = [];
+    for (const w of t.walkers) if (inView(w.x, w.y, 34)) {
+      const up = w.state !== 'gone' && w.state !== 'down';
+      figures.push({ y: up ? w.y : 0, draw: () => {
+        if (w.state === 'gone') {
+          // A chalk outline is all anyone sees.
+          r.strokeCircle(w.x - 9, w.y, 4, '#ffffff', 1.6);
+          r.line(w.x - 5, w.y, w.x + 7, w.y, '#ffffff', 1.6);
+          r.line(w.x - 2, w.y, w.x + 2, w.y - 7, '#ffffff', 1.6);
+          r.line(w.x + 7, w.y, w.x + 13, w.y - 4, '#ffffff', 1.6);
+          r.line(w.x + 7, w.y, w.x + 13, w.y + 4, '#ffffff', 1.6);
+          return;
+        }
+        if (up && w.id % 8 === 2) {
+          const dx = w.x + w.face * 15;
+          r.line(w.x + w.face * 4, w.y - 1, dx + w.face * 2, w.y - 0.5, '#d63a20', 0.7);
+          drawDog(g, dx, w.y + 1, w.face, w.stride * 1.4, w.id);
+        }
+        drawPerson(g, w.x, w.y, { look: w.look, age: w.age, face: w.face, stride: w.stride, down: w.state === 'down', seed: w.id });
+        if (up && weather.rain && w.id % 2) this.umbrella(r, w.x, w.y, w.id);
+        if (w.state === 'flee') r.text('!', w.x, w.y - 24, { size: 13, bold: true, font: 'Figtree, sans-serif', align: 'center', baseline: 'middle', color: '#ffd35c' });
+      } });
+    }
+    for (const c of t.cops) if (inView(c.x, c.y, 60)) figures.push({ y: c.y, draw: () => {
+      if (c.driving) drawCar(g, c.x, c.y, c.angle, '#f4f6f7', 'police', time, false, this.dark > 0.12);
+      else drawPerson(g, c.x, c.y, { look: { skin: 2, hair: 0, style: 5, shirt: 3 }, age: 35, face: c.face, stride: c.stride, cop: true });
     } });
     if (!t.car) figures.push({ y: t.player.y, draw: () => {
-      r.strokeCircle(t.player.x, t.player.y + 1, 9, '#ffffff', 1.6);
-      this.person(r, t.player.x, t.player.y, this.host.look, t.player.face, t.player.stride, false, this.host.age < 13 ? 0.8 : 1, false, this.host.age);
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.ellipse(t.player.x, t.player.y + 5, 9, 4.6, 0, 0, Math.PI * 2);
+      g.stroke();
+      drawPerson(g, t.player.x, t.player.y, { look: this.host.look, age: this.host.age, face: t.player.face, stride: t.player.stride, scale: this.host.age < 13 ? 0.8 : 1.06, seed: 1 });
     } });
+    for (const l of this.lamps) if (inView(l.x, l.y, 40)) figures.push({ y: l.y, draw: () => drawLamp(g, l.x, l.y, this.dark > 0.12) });
+    for (const f of this.birds) if (inView(f.x, f.y, 60)) figures.push({ y: f.air > 0 ? 1e6 : f.y, draw: () => drawBird(g, f.x, f.y, f.air, time, f.face) });
+    for (const tree of t.plan.trees) if (inView(tree.x, tree.y, 40)) figures.push({ y: tree.y + 6, draw: () => drawTree(g, tree.x, tree.y, tree.r, p, weather.snow, time) });
     for (const f of figures.sort((a, b) => a.y - b.y)) f.draw();
 
-    for (const tree of t.plan.trees) if (inView(tree.x, tree.y, 30)) {
-      r.fillCircle(tree.x + 6, tree.y + 6, tree.r, '#10202c', 0.2);
-      if (p.palm) {
-        for (let k = 0; k < 7; k++) {
-          const a = (k / 7) * Math.PI * 2 + tree.r;
-          r.line(tree.x, tree.y, tree.x + Math.cos(a) * tree.r * 1.25, tree.y + Math.sin(a) * tree.r * 1.25, k % 2 ? p.leaf : mix(p.leaf, '#ffffff', 0.18), 5);
-        }
-        r.fillCircle(tree.x, tree.y, 3, '#6b4a33');
-      } else {
-        r.fillCircle(tree.x, tree.y, tree.r, p.leaf);
-        r.fillCircle(tree.x - tree.r * 0.28, tree.y - tree.r * 0.28, tree.r * 0.62, mix(p.leaf, '#d8f0a0', 0.22));
+    // Cloud shadows drift over everything.
+    if (!weather.rain && !weather.snow && this.dark < 0.1) for (let k = 0; k < 4; k++) {
+      const x = ((k * 517 + time * 9) % (TOWN_W + 500)) - 250;
+      const y = (k * 389) % TOWN_H;
+      if (!inView(x, y, 170)) continue;
+      g.fillStyle = '#10203018';
+      g.beginPath();
+      for (const [dx, dy, q] of [[0, 0, 70], [62, 14, 52], [-60, 16, 46]]) {
+        g.moveTo(x + dx + q, y + dy);
+        g.ellipse(x + dx, y + dy, q, q * 0.55, 0, 0, Math.PI * 2);
       }
+      g.fill();
     }
+  }
+
+  private umbrella(r: Renderer, x: number, y: number, seed: number): void {
+    const { ctx } = r;
+    r.line(x, y - 8, x, y - 22, '#2b3138', 0.9);
+    const colour = ['#d64a33', '#1c2a33', '#2f6f91', '#f2b632'][seed % 4];
+    ctx.fillStyle = colour;
+    ctx.beginPath();
+    ctx.arc(x, y - 19, 11, Math.PI, 0);
+    for (const d of [7.3, 0, -7.3]) ctx.arc(x + d, y - 19, 3.6, 0, Math.PI, true);
+    ctx.fill();
+    r.line(x, y - 30, x - 5, y - 20, '#ffffff59', 0.7);
+    r.line(x, y - 30, x + 5, y - 20, '#00000033', 0.7);
   }
 
   /** Old age is evening here too. */
   private get dark(): number {
-    return Math.max(0, Math.min(0.42, (this.host.age - 62) / 55));
+    return Math.max(0, Math.min(0.46, (this.host.age - 62) / 50));
   }
 
-  private person(r: Renderer, x: number, y: number, look: Look, face: number, stride: number, down: boolean, k: number, cop = false, age = 30): void {
-    const { ctx } = r;
-    ctx.save();
-    ctx.translate(x, y);
-    if (down) ctx.rotate(-Math.PI / 2);
-    ctx.scale(k * (face < 0 ? -1 : 1), k);
-    if (!down) {
-      ctx.fillStyle = '#10202c40';
-      ctx.beginPath();
-      ctx.ellipse(1, 5, 7, 3, 0, 0, Math.PI * 2);
-      ctx.fill();
+  private stepBirds(dt: number): void {
+    const p = this.town.player;
+    for (const f of this.birds) {
+      if (f.air <= 0) {
+        if (Math.hypot(f.x - p.x, f.y - p.y) < 34) f.air = 1;
+        continue;
+      }
+      f.air += dt * 38;
+      f.x += f.face * dt * 95;
+      f.y -= dt * 22;
+      if (f.air > 110) Object.assign(f, { x: f.hx, y: f.hy, air: Math.hypot(f.hx - p.x, f.hy - p.y) < 260 ? 109 : 0 });
     }
-    const swing = Math.sin(stride / 5) * 3;
-    const hair = age > 48 ? mix(HAIR[look.hair], '#e9e6e2', Math.min(1, (age - 48) / 18)) : HAIR[look.hair];
-    const shirt = cop ? '#1d3f78' : SHIRT[look.shirt];
-    r.line(-2, 0, -2 + swing, 5, '#26323c', 3);
-    r.line(2, 0, 2 - swing, 5, '#26323c', 3);
-    if (look.style === 1 && !cop) r.fillRect(-6, -14, 12, 12, mix(hair, '#1a1020', 0.25));
-    ctx.fillStyle = shirt;
-    ctx.beginPath();
-    ctx.roundRect(-5, -8, 10, 10, 3);
-    ctx.fill();
-    r.fillRect(2, -7, 3, 8, '#10202c', 0.18);
-    r.line(5, -5, 6 - swing * 0.6, 0, SKIN[look.skin], 2.4);
-    if (look.style === 3 && !cop) r.fillCircle(0, -13, 7.5, hair);
-    if (look.style === 4 && !cop) r.fillCircle(-1, -20, 3, hair);
-    r.fillCircle(0, -12, 5.6, SKIN[look.skin]);
-    ctx.fillStyle = cop ? '#14294f' : hair;
-    ctx.beginPath();
-    ctx.arc(-0.4, -13.4, 5.8, Math.PI * 0.94, Math.PI * 2.02);
-    ctx.fill();
-    if (cop) r.fillRect(-1, -14.6, 9, 2, '#0e1d3a');
-    r.fillCircle(2.6, -11.4, 0.9, '#20151c');
-    ctx.restore();
-  }
-
-  private car(r: Renderer, c: Pick<Car, 'x' | 'y' | 'angle'>, colour: string, own: boolean, police = false): void {
-    const { ctx } = r;
-    ctx.save();
-    ctx.translate(c.x, c.y);
-    ctx.rotate(c.angle);
-    const box = (x: number, y: number, w: number, h: number, q: number, fill: string) => {
-      ctx.fillStyle = fill;
-      ctx.beginPath();
-      ctx.roundRect(x, y, w, h, q);
-      ctx.fill();
-    };
-    box(-15, -6, 34, 17, 5, '#10202c38');
-    for (const [x, y] of [[-12, -9.500], [7, -9.500], [-12, 7.500], [7, 7.500]]) box(x, y, 6, 2.6, 1, '#161b20');
-    box(-17, -8.5, 34, 17, 5, colour);
-    box(-17, 3, 34, 5.5, 4, '#10202c30');
-    box(-8, -7, 16, 14, 3, '#23343f');
-    box(-5, -6, 9, 12, 2, police ? '#f4f6f7' : mix(colour, '#ffffff', 0.18));
-    box(14, -7, 3, 4, 1, '#ffeeb0');
-    box(14, 3, 3, 4, 1, '#ffeeb0');
-    if (police) {
-      const flash = Math.floor(this.time * 7) % 2;
-      box(-2, -5, 3, 5, 1, flash ? '#ff4433' : '#5a1f1a');
-      box(-2, 0, 3, 5, 1, flash ? '#1c2f66' : '#4d8dff');
-    }
-    if (own) {
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.4;
-      ctx.strokeRect(-20, -11, 40, 22);
-    }
-    ctx.restore();
   }
 
   override renderUI(r: Renderer): void {
-    if (this.dark) r.fillScreen('#0d1a3a', this.dark);
     const t = this.town;
+    const g = r.ctx;
+    const { rain, snow } = this.weather;
+    if (rain) r.fillScreen('#1c3346', 0.16);
+    if (this.dark) {
+      r.fillScreen('#0d1a3a', this.dark);
+      // Pools of lamplight, on top of the dark.
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      const glow = (x: number, y: number, q: number, rgb: string) => {
+        const at = this.camera.worldToScreen(x, y);
+        if (at.x < -q || at.y < -q || at.x > r.width + q || at.y > r.height + q) return;
+        const light = g.createRadialGradient(at.x, at.y, 0, at.x, at.y, q);
+        light.addColorStop(0, `rgba(${rgb},${this.dark * 0.95})`);
+        light.addColorStop(1, `rgba(${rgb},0)`);
+        g.fillStyle = light;
+        g.fillRect(at.x - q, at.y - q, q * 2, q * 2);
+      };
+      if (this.dark > 0.12) {
+        for (const l of this.lamps) glow(l.x, l.y - 12, 46, '255,190,96');
+        for (const d of t.plan.doors) if (d.place !== 'court') glow(d.x, d.y - 14, 34, d.place === 'club' ? '255,80,200' : d.place === 'police' ? '80,140,255' : '255,200,110');
+      }
+      g.restore();
+    }
+    if (rain) for (let k = 0; k < 90; k++) {
+      const x = (k * 97.3 + this.time * 60) % (r.width + 20) - 10;
+      const y = (k * 61.7 + this.time * (420 + (k % 5) * 40)) % (r.height + 20) - 10;
+      r.line(x, y, x + 1.6, y + 9, '#dcefff6b', 0.8);
+    }
+    if (snow) for (let k = 0; k < 80; k++) {
+      const y = (k * 47.9 + this.time * (26 + (k % 4) * 9)) % (r.height + 10) - 5;
+      r.fillCircle((k * 83.1 + Math.sin(this.time + k) * 9) % r.width, y, 1 + (k % 3) * 0.5, '#ffffff', 0.85);
+    }
     if (t.wanted >= 1 && t.seen) r.strokeRect(2, 2, r.width - 4, r.height - 4, Math.floor(this.time * 5) % 2 ? '#ff4433' : '#4d8dff', 4);
     // The map: where the doors are, you, and anyone chasing you.
     const k = 84 / TOWN_W;
@@ -332,6 +354,7 @@ export class City {
       this.engine.renderer.canvas.focus({ preventScroll: true });
     });
     this.engine.start(streets);
+    void document.fonts?.ready.then(() => streets.repaint());
     // For tests that drive the page.
     (root as unknown as { town: Town }).town = this.town;
   }

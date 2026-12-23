@@ -28,6 +28,8 @@ export interface Door { place: PlaceId; x: number; y: number }
 export interface Plan {
   buildings: Building[];
   parks: Box[];
+  /** Water: it stops feet and wheels but not eyes. */
+  water: Box[];
   trees: { x: number; y: number; r: number }[];
   doors: Door[];
 }
@@ -39,7 +41,7 @@ export function makePlan(city: string): Plan {
   let seed = 7;
   for (const ch of city) seed = (seed * 31 + ch.codePointAt(0)!) >>> 0;
   const r = new Random(seed);
-  const plan: Plan = { buildings: [], parks: [], trees: [], doors: [] };
+  const plan: Plan = { buildings: [], parks: [], water: [], trees: [], doors: [] };
   const landmarks = r.shuffle((Object.keys(PLACES) as PlaceId[]).filter((p) => p !== 'court'));
   const order = r.shuffle(Array.from({ length: COLS * ROWS }, (_, i) => i));
   order.forEach((n, k) => {
@@ -51,10 +53,15 @@ export function makePlan(city: string): Plan {
     if (k < 4) {
       plan.parks.push({ x, y, w, h });
       if (k === 0) plan.doors.push({ place: 'court', x: x + w / 2, y: y + h / 2 });
-      for (let t = 0; t < 9; t++) {
+      const mid = { x: x + w / 2, y: y + h / 2 };
+      if (k === 1) plan.water.push({ x: mid.x - 39, y: mid.y - 25, w: 78, h: 50 });
+      if (k === 2) plan.water.push({ x: mid.x - 17, y: mid.y - 17, w: 34, h: 34 });
+      for (let t = 0; t < 34 && plan.trees.length < (k + 1) * 9; t++) {
         const tx = x + r.range(14, w - 14);
         const ty = y + r.range(14, h - 14);
-        if (k > 0 || Math.abs(tx - x - w / 2) > 62) plan.trees.push({ x: tx, y: ty, r: r.range(11, 17) });
+        const dx = Math.abs(tx - mid.x);
+        const dy = Math.abs(ty - mid.y);
+        if ((k === 0 ? dx > 64 : dx > 14 && dy > 14 && (dx / 56) ** 2 + (dy / 42) ** 2 > 1) && plan.trees.every((o) => Math.hypot(o.x - tx, o.y - ty) > 17)) plan.trees.push({ x: tx, y: ty, r: r.range(11, 17) });
       }
       return;
     }
@@ -222,10 +229,11 @@ export class Town {
     c.route.leg = 0;
   }
 
-  /** Whether a square of half-size `q` touches a building or the edge of town. */
-  hits(x: number, y: number, q: number): boolean {
+  /** Whether a square of half-size `q` touches a building, water or the edge of town. */
+  hits(x: number, y: number, q: number, water = true): boolean {
     if (x < q || y < q || x > TOWN_W - q || y > TOWN_H - q) return true;
-    return this.plan.buildings.some((b) => x + q > b.x && x - q < b.x + b.w && y + q > b.y && y - q < b.y + b.h);
+    const inside = (b: Box) => x + q > b.x && x - q < b.x + b.w && y + q > b.y && y - q < b.y + b.h;
+    return this.plan.buildings.some(inside) || (water && this.plan.water.some(inside));
   }
 
   private move(e: { x: number; y: number }, dx: number, dy: number, q: number): boolean {
@@ -404,7 +412,7 @@ export class Town {
     const p = this.player;
     const d = dist(c, p);
     if (d > 210) return false;
-    for (let t = 8; t < d; t += 8) if (this.hits(c.x + ((p.x - c.x) * t) / d, c.y + ((p.y - c.y) * t) / d, 1)) return false;
+    for (let t = 8; t < d; t += 8) if (this.hits(c.x + ((p.x - c.x) * t) / d, c.y + ((p.y - c.y) * t) / d, 1, false)) return false;
     return true;
   }
 
