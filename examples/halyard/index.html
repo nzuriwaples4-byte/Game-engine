@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Halyard demo</title>
+<meta name="claude:search" content="Halyard is a playable third-person 3D open-world superhero demo that runs in the browser. Swing on glowing lines, glide on a kite and run up walls across a harbour city, then clear a street crew and rescue residents. Works with keyboard and mouse, gamepad or touch. An original action adventure.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
+<style>
+:root{color-scheme:dark;--sun:#f2b21b;--foam:#f3efe2;--ink:#16282d;--red:#e5533d}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--ink);color:var(--foam);font:16px/1.45 Archivo,"Arial Narrow",sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+#view{position:fixed;inset:0;width:100%;height:100%;outline:0}
+button{font:700 17px Archivo,sans-serif;color:var(--ink);background:var(--foam);border:0;border-radius:4px;min-height:48px;padding:10px 22px;cursor:pointer}
+button:hover{background:#fff}button:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+#title{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:clamp(20px,6vw,72px);background:linear-gradient(75deg,rgba(22,40,45,.88),rgba(22,40,45,.35) 45%,transparent 70%)}
+h1{margin:0;font-size:clamp(56px,13vw,150px);font-stretch:125%;font-weight:900;line-height:.86;letter-spacing:-.03em;color:var(--sun)}
+#title p{max-width:44ch;margin:18px 0 22px;font-size:18px;text-wrap:pretty}
+#start{background:var(--sun);font-size:20px;padding:14px 32px}#start:disabled{opacity:.6}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:20px 0 0;font-size:15px}.keys dt{font-weight:800;color:var(--sun)}.keys dd{margin:0}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.65)}
+#tl{position:absolute;left:20px;top:18px;width:min(46vw,300px)}
+.bar{height:9px;background:rgba(22,40,45,.65);border-radius:2px;overflow:hidden;margin:4px 0 6px}#hp{height:100%;width:100%;background:var(--sun)}
+#rank{font-weight:800;font-size:18px}#area{font-size:15px}
+#task{position:absolute;right:20px;top:18px;width:min(44vw,320px);text-align:right}#goal{font-weight:700;font-size:18px;line-height:1.25}#dist{color:var(--sun);font-weight:800;font-size:22px}
+#map{position:absolute;left:20px;bottom:20px;width:150px;height:150px;border-radius:50%;border:3px solid var(--foam)}
+#speed{position:absolute;right:20px;bottom:20px;font-size:26px;font-weight:800;font-stretch:112%;font-variant-numeric:tabular-nums}
+#say{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);width:min(560px,calc(100vw - 390px));background:rgba(22,40,45,.86);padding:12px 18px;border-radius:4px;text-shadow:none}#who{color:var(--sun);font-weight:800;margin-right:8px}
+#toast{position:absolute;left:50%;top:24%;transform:translateX(-50%);font-weight:800;font-size:22px;text-align:center;width:min(90vw,520px)}
+#prompt{position:absolute;left:50%;top:62%;transform:translateX(-50%);padding:10px 20px;border-radius:4px;font-weight:700;color:var(--ink);text-shadow:none;background:linear-gradient(90deg,var(--sun) var(--p,0%),var(--foam) var(--p,0%))}
+#dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:var(--foam);opacity:.75}
+#pause{position:fixed;inset:0;display:grid;place-content:center;gap:12px;background:rgba(22,40,45,.82);width:100%}#pause h2{margin:0 0 8px;font-size:44px;font-stretch:120%;font-weight:900;color:var(--sun)}
+#pad{position:fixed;inset:0;touch-action:none}#pad button{position:absolute;border-radius:50%;padding:0;font-size:14px;background:rgba(243,239,226,.82);width:62px;height:62px;min-height:0}
+#knob{position:absolute;width:110px;height:110px;margin:-55px;border-radius:50%;border:3px solid rgba(243,239,226,.6);opacity:0;pointer-events:none}#knob::after{content:"";position:absolute;inset:30px;border-radius:50%;background:var(--foam);transform:translate(var(--x,0),var(--y,0))}
+#pad .big{width:92px;height:92px;font-size:17px;background:rgba(242,178,27,.92)}
+@media(pointer:coarse){#map{width:92px;height:92px;top:104px;bottom:auto}#speed{display:none}#say{bottom:auto;top:24%;width:min(76vw,520px);font-size:15px}#toast{top:44%}.keys{display:none}}
+@media(max-width:700px){#title{background:linear-gradient(0deg,rgba(22,40,45,.92) 35%,transparent)}#goal{font-size:16px}#say{width:calc(100vw - 40px)}}
+@media(max-width:700px) and (pointer:fine){#say{bottom:185px}}
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Halyard game view"></canvas>
+<div id="title">
+  <h1>Halyard</h1>
+  <p>Port Meridian sits four metres below the sea. Somebody has to keep everything else up. Swing across the city, clear Kite Market and help the people stuck there.</p>
+  <button id="start" disabled>Raising the city</button>
+  <dl class="keys"><dt>W A S D, mouse</dt><dd>Move and look</dd><dt>Space</dt><dd>Jump. Hold in the air to swing, let go as you rise</dd><dt>Q, E</dt><dd>Open the kite, zip to where you look</dd><dt>Shift, T</dt><dd>Sprint, wall run and dive. Air tricks</dd><dt>Click, right-click, C</dt><dd>Strike, snare, dodge</dd></dl>
+</div>
+<div id="hud" hidden>
+  <div id="tl"><div id="rank"></div><div class="bar"><div id="hp"></div></div><div id="area"></div></div>
+  <div id="task"><div id="goal"></div><div id="dist"></div></div>
+  <canvas id="map" width="160" height="160"></canvas><div id="speed"></div><div id="dot"></div>
+  <div id="toast" role="status" hidden></div><div id="prompt" hidden></div>
+  <div id="say" hidden><span id="who"></span><span id="text"></span></div>
+</div>
+<div id="pad" hidden>
+  <div id="knob"></div>
+  <button class="big" data-k="T_line" style="right:20px;bottom:28px">Swing</button>
+  <button data-k="T_strike" style="right:124px;bottom:24px">Strike</button>
+  <button data-k="T_snare" style="right:112px;bottom:98px">Snare</button>
+  <button data-k="T_dodge" style="right:20px;bottom:134px">Dodge</button>
+  <button data-k="T_zip" style="right:94px;bottom:172px">Zip</button>
+  <button data-k="T_kite" style="right:20px;bottom:208px">Kite</button>
+  <button data-k="T_use" style="right:196px;bottom:24px">Help</button>
+  <button data-k="T_pause" style="left:50%;top:14px;width:52px;height:52px;margin-left:-26px;font-size:13px">Pause</button>
+</div>
+<div id="pause" hidden><h2>Paused</h2><button id="resume">Resume</button><button id="time">Switch to night</button><button id="rain">Bring a storm</button><button id="mute">Sound on</button><button id="restart">Restart the shift</button></div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

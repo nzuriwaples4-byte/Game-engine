@@ -68,6 +68,7 @@ engine.start(new Hello());
 | [`hello`](examples/hello) | One scene, one entity, physics and input, in about 40 lines. |
 | [`platformer`](examples/platformer) | **Cinder**, a complete pixel-art platformer: ASCII level, autotiling, coyote time and jump buffering, squash and stretch, enemies, stomping, spikes, a jump mushroom, a moving platform, checkpoints, parallax, particles, synthesized sound and music, pause/title/end scenes and on-screen touch buttons. |
 | [`arena`](examples/arena) | A top-down shooter built from shapes: zero gravity, mouse and twin-stick aiming, crowds of bodies pushing each other, waves on timers, spawn telegraphs with tweens. |
+| [`halyard`](examples/halyard) | An original 3D open-world superhero demo (three.js for rendering, Kiln for the loop, input and synth): swinging, gliding, wall running, combat, traffic, weather. The full campaign is written as data in `content/` but the demo does not play it yet. |
 
 ## How it fits together
 

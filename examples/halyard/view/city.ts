@@ -43,7 +43,7 @@ float bandAA(float x,float a,float b,float w){return smoothstep(a-w,a+w,x)*(1.-s
       .replace('#include <color_fragment>', `#include <color_fragment>
 fRough=.88;fMetal=0.;fGlow=vec3(0.);
 {
- float st=floor(vI.x+.5),seed=vI.y;vec3 base=diffuseColor.rgb;
+ float st=floor(vI.x+.5),seed=floor(vI.y*50.+.5)/50.;vec3 base=diffuseColor.rgb;
  if(abs(vNo.y)>.5){
   float edge=min(min(vL.x,vS.x-vL.x),min(vL.z,vS.z-vL.z));
   float g=vn(vL.xz*1.7+seed);
