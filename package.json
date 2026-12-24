@@ -33,7 +33,9 @@
   ],
   "private": true,
   "devDependencies": {
+    "@types/three": "^0.180.0",
     "esbuild": "^0.28.2",
+    "three": "^0.180.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   }
